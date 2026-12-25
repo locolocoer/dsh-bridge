@@ -400,7 +400,11 @@ curl.exe -sS -o NUL -w "%{http_code}`n" https://fdx.flyingfry.cc/api/trpc/ping  
 
 **1.2.0 验证记录**：
 
-- 待 iOS Actions 构建与 OSS 发布后填入实际 run id、IPA/APK 哈希与公网回读结果；本版新增当前会话权限预设切换、完全权限风险确认、手机处理 DSH 工具权限审批与桌面端并存。
+- `ios-v1.2.0` 标签的 [Release 构建 run 51761769402](https://github.com/locolocoer/dsh-bridge/actions/runs/51761769402) 与 `main` 构建 [51761765891](https://github.com/locolocoer/dsh-bridge/actions/runs/51761765891) **成功**并创建 GitHub Release。Android APK 1.2.0 (versionCode 9) 本地构建成功：**68,443 字节**，SHA-256 `AA1EF82DAD899EA3CF38995170577D4BC8DA5FC4460D11E49B2DD2D344EC9BD1`。
+- 官方 [GitHub Release IPA](https://github.com/locolocoer/dsh-bridge/releases/download/ios-v1.2.0/DSH-Pocket-iOS-1.2.0-unsigned.ipa)：**427,879 字节，SHA-256 `4C4AF2F5A182D0EC95D75CEACF5104B6A2C6EC22FC34A27145A262E21C68863D`**。Bundle `cn.dsh.pocket` **1.2.0 (9)**、arm64、无签名，`verify-ios-ipa.py` 全部通过。
+- 权限/审批测试：`tools/tests/approvals.test.mjs` **7 项通过**；`tools/permission-flow.mjs` **通过**（权限胶囊 44×44、三种模式、当前模式标记、完全权限必须勾选风险确认、手机允许/拒绝审批、桌面先答时手机卡片消失、列表页待审批入口、无 JS/控制台错误）；`hig-audit`（旧版实时桥接，新控件按版本隐藏）PASS、对比度 42/42。
+- 其它回归：`uploads.test.mjs` 8 项、`upload-flow`、`files.test.mjs` 6 项、`file-access-flow`、`bridge.test.mjs` 19 项、`workspace-flow`、`ui-flow`、`file-flow`、`ios-bridge-flow`、`path-prefix-flow` 全部通过。
+- **OSS 发布**：`oss-v1.2.0` 标签的 Publish OSS release 待填入实际 run id 与公网回读结果。
 
 **1.1.6 验证记录（上传错误修复）**：
 
