@@ -14,18 +14,18 @@ https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket
 | iOS 最新版元数据 JSON | <https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/ios-latest.json> |
 | Android 最新版元数据 JSON | <https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/android-latest.json> |
 | 软件源图标（512×512 PNG） | <https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/icon-512.png> |
-| 版本快照 JSON（当前 1.1.1） | <https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.1.1/software-source.json> |
+| 版本快照 JSON（当前 1.1.2） | <https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.1.2/software-source.json> |
 
 > 官方 Apple App Store 没有可填写的静态 JSON 安装源，DSH Pocket 也没有上架 App Store（未签名、无 App Store Connect 记录）。这里的“App Store JSON”是第三方应用商店/软件源使用的 JSON，和现有 Nasdaq100 的 `software-source.json` 同一套约定。官方查询 JSON `https://itunes.apple.com/lookup?bundleId=cn.dsh.pocket&country=cn` 目前为 `resultCount: 0`。
 
-## 当前版本 v1.1.1 的文件
+## 当前版本 v1.1.2 的文件
 
 ```text
-https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.1.1/DSH-Pocket-Android-1.1.1.apk.zip
-https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.1.1/DSH-Pocket-Android-1.1.1.apk
-https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.1.1/DSH-Pocket-iOS-1.1.1-unsigned.ipa.zip
-https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.1.1/DSH-Pocket-iOS-1.1.1-unsigned.ipa
-https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.1.1/DSH-Pocket-iOS-1.1.1-unsigned.ipa.bin
+https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.1.2/DSH-Pocket-Android-1.1.2.apk.zip
+https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.1.2/DSH-Pocket-Android-1.1.2.apk
+https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.1.2/DSH-Pocket-iOS-1.1.2-unsigned.ipa.zip
+https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.1.2/DSH-Pocket-iOS-1.1.2-unsigned.ipa
+https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.1.2/DSH-Pocket-iOS-1.1.2-unsigned.ipa.bin
 ```
 
 阿里云 OSS 默认域名禁止直接下载 `.apk` / `.ipa`，所以：
@@ -38,10 +38,10 @@ https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.1.1/DSH-Pocket-iOS
 
 | 文件 | 大小 | SHA-256 |
 |---|---|---|
-| Android APK | 48,219 | `d969b637ee04552044ce5c3824a3049f4bb546c6ce5d57658f5df88ed59a6c61` |
-| iOS 无签名 IPA | 402,716 | `67405e5056060e5a3562a7e0636b6af35cd7533c668338fd6c0f9f147d040273` |
-| Android ZIP 包装 | 43,627 | `7ec7f8342b269a22822fa88e95abaa53d637ef3ab273b893fa3e6c1490d6f16f` |
-| iOS ZIP 包装 | 401,612 | `7cd8b6f8979ad8f50572363c4d00f85518dedacb453794a77c083863b2c3cabc` |
+| Android APK | 49,679 | `3c8e817c85dc9cdf3877c81162f55eb7f35283bb34db442e247c1671a58e8d81` |
+| iOS 无签名 IPA | 404,177 | `bee3b6ea834583f4bc5f77277d67562718ad2998c0b6e1c0715176ffe77df28f` |
+| Android ZIP 包装 | 45,085 | `d6546b66661ad90361d79c83ea14ce96fcccb330ae87f3653ed8edd321270c5d` |
+| iOS ZIP 包装 | 403,072 | `192ae75b40e2ed26d18119625e049daed41fc39dd05ee93539187ed76cb612ad` |
 
 `software-source.json` 同时提供：
 
@@ -50,7 +50,7 @@ https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.1.1/DSH-Pocket-iOS
 - `platforms.ios` / `platforms.android`（手动 ZIP 下载地址、包内文件哈希、最低系统版本）
 - `releases`（发行历史）
 - `feeds`（iOS/Android/统一软件源的稳定地址）
-- 3 张 OSS 截图（`dsh-pocket/screenshots/`）
+- 4 张 OSS 截图（`dsh-pocket/screenshots/`，新增按工作区划分会话的截图）
 
 `signed: false` 是预期值：iOS IPA 未签名，导入第三方源后由轻松签/全能签/AltStore 等工具用用户自己的 Apple ID 重签；Android APK 使用本站自签名证书。
 
@@ -58,7 +58,7 @@ https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.1.1/DSH-Pocket-iOS
 
 新增的工作流 [`.github/workflows/oss-release.yml`](../../.github/workflows/oss-release.yml) 在以下时机运行：
 
-- 推送 `oss-v*` 标签（例如 `oss-v1.1.1`），版本从标签读取；
+- 推送 `oss-v*` 标签（例如 `oss-v1.1.2`），版本从标签读取；
 - 手动 `workflow_dispatch`，填写 `version`。
 
 流程：
@@ -72,20 +72,20 @@ https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.1.1/DSH-Pocket-iOS
 4. 用固定版本 ossutil v1.7.18 上传到 `oss://fryappstore/dsh-pocket/`；
 5. `deploy/oss/verify_oss_release.py` 从公网回读全部 JSON 与 ZIP/IPA/APK，逐项校验大小/SHA-256/ZIP 内文件，以及统一软件源的字段一致性。
 
-发布记录：手动触发的 [run 51720266618](https://github.com/locolocoer/dsh-bridge/actions/runs/51720266618) 全步骤成功，OSS 回读校验全部通过。仓库 `locolocoer/dsh-bridge` 的 `OSS_ACCESS_KEY_ID` / `OSS_ACCESS_KEY_SECRET` Secrets 已更新为当前有效、可写入 `fryappstore` 的凭据（值不记录在本文件）。
+发布记录：v1.1.2 由 `oss-v1.1.2` 发布（run id 与回读结果待发布后填入）。仓库 `locolocoer/dsh-bridge` 的 `OSS_ACCESS_KEY_ID` / `OSS_ACCESS_KEY_SECRET` Secrets 已更新为当前有效、可写入 `fryappstore` 的凭据（值不记录在本文件）。
 
 本地构建并校验（不联网上传，用临时 HTTP 服务充当 OSS）：
 
 ```powershell
-python deploy/oss/build_oss_release.py --version 1.1.1 --dist dist --out upload-oss-test
+python deploy/oss/build_oss_release.py --version 1.1.2 --dist dist --out upload-oss-test
 # 在另一个终端对 upload-oss-test 启动静态 HTTP 服务，然后：
-python deploy/oss/verify_oss_release.py --version 1.1.1 --base-url http://127.0.0.1:8080
+python deploy/oss/verify_oss_release.py --version 1.1.2 --base-url http://127.0.0.1:8080
 ```
 
 线上回读校验：
 
 ```powershell
-python deploy/oss/verify_oss_release.py --version 1.1.1 --base-url https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket
+python deploy/oss/verify_oss_release.py --version 1.1.2 --base-url https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket
 ```
 
 ## 下一次发版
