@@ -76,6 +76,7 @@ try {
   bridge = new Bridge({
     controller: fakeController,
     permissionPresets,
+    approvalPhoneGraceMs: 1500,
     config: { port: 48861, adminPort: 48862, stateDir, serverName: 'Permission Test PC', host: '127.0.0.1' },
     rootDir: path.join(root, 'plugin'),
     version: '1.2.0-test',
@@ -170,14 +171,34 @@ try {
     assert.equal(await handled, 'rejected')
     assert.equal(bridge.publicApprovals().length, 0)
   })
-  await test('a desktop answer still wins and removes the phone prompt', async () => {
+  await test('a phone answer during the grace period never starts a desktop prompt', async () => {
     const { request } = approvalRequest()
-    const handled = bridge.handleApprovalRequest(request, async () => { await sleep(80); return 'rejected' })
+    let nextCalls = 0
+    const handled = bridge.handleApprovalRequest(request, async () => { nextCalls += 1; return 'rejected' })
     await waitFor(() => bridge.publicApprovals().length === 1)
     const id = bridge.publicApprovals()[0].id
-    assert.equal(await handled, 'rejected')
+    assert.equal((await decision(id, 'allow')).status, 200)
+    assert.equal(await handled, 'allowed-once')
+    await sleep(40)
+    assert.equal(nextCalls, 0)
+    assert.equal(bridge.publicApprovals().length, 0)
+  })
+  await test('after the phone grace period the card is withdrawn and the desktop owns the request', async () => {
+    const { request } = approvalRequest()
+    let nextCalls = 0
+    let releaseDesktop
+    const handled = bridge.handleApprovalRequest(request, () => {
+      nextCalls += 1
+      return new Promise((resolve) => { releaseDesktop = resolve })
+    })
+    await waitFor(() => bridge.publicApprovals().length === 1)
+    const id = bridge.publicApprovals()[0].id
+    await waitFor(() => nextCalls === 1, 3000)
     assert.equal(bridge.publicApprovals().length, 0)
     assert.equal((await decision(id, 'allow')).status, 404)
+    releaseDesktop('rejected')
+    assert.equal(await handled, 'rejected')
+    assert.equal(bridge.publicApprovals().length, 0)
   })
   await test('an unavailable desktop answerer leaves the request open for the phone', async () => {
     const { request } = approvalRequest()

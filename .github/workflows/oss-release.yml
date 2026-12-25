@@ -8,7 +8,7 @@ on:
       version:
         description: 'DSH Pocket version to publish (must match dist files and repo manifests)'
         required: true
-        default: '1.2.3'
+        default: '1.2.4'
 
 permissions:
   contents: read

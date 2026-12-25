@@ -682,6 +682,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visib
 .approval-allow { border: 0; background: var(--accent-strong); color: var(--on-accent); }
 .approval-btn:disabled { opacity: .55; }
 .approval-queue { margin: .5rem 0 0; color: var(--text-3); font-size: .75rem; line-height: 1.4; }
+.approval-timing { margin: .375rem 0 0; color: var(--text-2); font-size: .75rem; line-height: 1.45; }
 .approval-list-banner { flex: 0 0 auto; display: flex; align-items: center; gap: .625rem; width: min(100% - 2.5rem, 45rem); min-height: 3rem; margin: .5rem auto 0; padding: .5rem .75rem; border: 1px solid var(--running-border); border-radius: .875rem; background: var(--running-bg); color: var(--text); font-family: var(--font); text-align: left; }
 .approval-list-banner > svg:first-child { flex: 0 0 auto; width: 1.25rem; height: 1.25rem; fill: none; stroke: var(--running); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .approval-list-banner span { flex: 1 1 auto; min-width: 0; color: var(--text); font-size: .875rem; font-weight: 600; }

@@ -25,8 +25,8 @@
 
 ## 手机端
 
-- Android：安装交付的 `DSH-Pocket-Android-1.2.3.apk`。
-- iPhone：安装经 Apple ID 重签的 `DSH-Pocket-iOS-1.2.3-unsigned.ipa`（GitHub Release / Actions）。
+- Android：安装交付的 `DSH-Pocket-Android-1.2.4.apk`。
+- iPhone：安装经 Apple ID 重签的 `DSH-Pocket-iOS-1.2.4-unsigned.ipa`（GitHub Release / Actions）。
 - 其他情况：用手机浏览器扫描配对中心的“浏览器直接打开”二维码，或打开页面上的链接。
 
 ## 公网（FRP）远程访问

@@ -290,6 +290,12 @@ export class Bridge {
     this.permissionPresets = options.permissionPresets || (typeof this.ctx?.get === 'function' ? this.ctx.get('permissionPresets') : null) || this.ctx?.permissionPresets || null
     this.deepseekAccount = options.deepseekAccount || (typeof this.ctx?.get === 'function' ? this.ctx.get('deepseekAccount') : null) || this.ctx?.deepseekAccount || null
     this.modelController = options.modelController || (typeof this.ctx?.get === 'function' ? this.ctx.get('modelController') : null) || this.ctx?.modelController || null
+    // A phone-approved request must never leave a second, unanswered DSH desktop
+    // prompt behind. Hold the desktop answerer back briefly and let the phone
+    // claim the request first; only delegate when the phone has not answered.
+    this.approvalPhoneGraceMs = Number.isFinite(options.approvalPhoneGraceMs) && options.approvalPhoneGraceMs >= 0
+      ? Math.min(120000, Math.floor(options.approvalPhoneGraceMs))
+      : 20000
     this.maxUploadBytes = Number.isFinite(options.maxUploadBytes) && options.maxUploadBytes > 0 ? options.maxUploadBytes : MAX_UPLOAD_BYTES
     this.maxImageUploadBytes = Number.isFinite(options.maxImageUploadBytes) && options.maxImageUploadBytes > 0 ? options.maxImageUploadBytes : MAX_IMAGE_UPLOAD_BYTES
 
@@ -310,7 +316,7 @@ export class Bridge {
 
     this.packageDir = options.rootDir || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
     this.publicDir = path.join(this.packageDir, 'public')
-    this.version = options.version || '1.2.3'
+    this.version = options.version || '1.2.4'
     this.dshVersion = options.dshVersion || 'unknown'
     this.startedAt = Date.now()
     this.server = null
@@ -1640,7 +1646,7 @@ export class Bridge {
   publicApprovals(sessionId = '') {
     const list = []
     for (const approval of this.approvals.values()) {
-      if (!approval || approval.settled) continue
+      if (!approval || approval.settled || approval.delegated) continue
       if (sessionId && approval.sessionId !== sessionId) continue
       list.push({
         id: approval.id,
@@ -1681,7 +1687,7 @@ export class Bridge {
     }
     const result = this.decideApproval(rawId, decision)
     if (!result) {
-      sendJson(res, 404, { error: 'approval_not_pending', message: '这个审批已经结束或不存在' })
+      sendJson(res, 404, { error: 'approval_not_pending', message: '这个审批已转到电脑端或已经结束' })
       return
     }
     sendJson(res, 200, { ok: true, approval: result })
@@ -1690,7 +1696,7 @@ export class Bridge {
   decideApproval(id, decision) {
     if (decision !== 'allow' && decision !== 'reject') return null
     const approval = this.approvals.get(id)
-    if (!approval || approval.settled) return null
+    if (!approval || approval.settled || approval.delegated) return null
     const outcome = decision === 'allow' ? 'allowed-once' : 'rejected'
     approval.settled = true
     approval.outcome = outcome
@@ -1734,6 +1740,7 @@ export class Bridge {
       displayReason,
       createdAt: Date.now(),
       settled: false,
+      delegated: false,
       resolvePhone: null,
     }
     const phoneOutcome = new Promise((resolve) => { approval.resolvePhone = resolve })
@@ -1743,10 +1750,6 @@ export class Bridge {
     const outcomes = new Set(['allowed-once', 'rejected', 'cancelled', 'unavailable'])
     const normalizeOutcome = (value) => outcomes.has(value) ? value : 'unavailable'
     const phoneResult = phoneOutcome.then((outcome) => ({ source: 'phone', outcome: normalizeOutcome(outcome) }))
-    const downstream = Promise.resolve().then(() => delegate()).then(
-      (outcome) => ({ source: 'downstream', outcome: normalizeOutcome(outcome) }),
-      () => ({ source: 'downstream', outcome: 'unavailable' }),
-    )
     let onAbort
     const aborted = new Promise((resolve) => {
       if (!signal) return
@@ -1757,18 +1760,49 @@ export class Bridge {
       onAbort = () => resolve({ source: 'abort' })
       signal.addEventListener('abort', onAbort, { once: true })
     })
+    let graceTimer
+    let downstream = null
+    const delegateToDesktop = () => {
+      if (downstream) return downstream
+      // Withdraw the phone card before the desktop answerer receives the
+      // request: once DSH has forwarded it to a desktop, that UI cannot be
+      // dismissed by a later phone answer, so the desktop owns this request.
+      approval.delegated = true
+      this.broadcastApprovals()
+      downstream = Promise.resolve().then(() => delegate()).then(
+        (outcome) => ({ source: 'downstream', outcome: normalizeOutcome(outcome) }),
+        () => ({ source: 'downstream', outcome: 'unavailable' }),
+      )
+      return downstream
+    }
     try {
-      const first = await Promise.race([phoneResult, downstream, aborted])
-      if (first.source === 'phone') return normalizeOutcome(first.outcome)
-      if (first.source === 'abort') return 'cancelled'
-      if (first.outcome !== 'unavailable') return first.outcome
-      // No normal remote UI answered. Keep the request pending for a phone
-      // decision (which may arrive over SSE / after reconnecting) until the
-      // requesting tool cancels or the bridge closes.
+      // Give a connected phone first refusal. When no phone event stream is
+      // connected, shorten the wait so an unavailable phone cannot stall the
+      // desktop for the full human-response window.
+      const graceMs = this.sseClients && this.sseClients.size > 0
+        ? this.approvalPhoneGraceMs
+        : Math.min(this.approvalPhoneGraceMs, 1500)
+      if (graceMs > 0) {
+        const grace = new Promise((resolve) => {
+          graceTimer = setTimeout(() => resolve({ source: 'grace' }), graceMs)
+          if (typeof graceTimer.unref === 'function') graceTimer.unref()
+        })
+        const first = await Promise.race([phoneResult, aborted, grace])
+        if (first.source === 'phone') return normalizeOutcome(first.outcome)
+        if (first.source === 'abort') return 'cancelled'
+      }
+      const desktop = await Promise.race([delegateToDesktop(), aborted])
+      if (desktop.source === 'abort') return 'cancelled'
+      if (desktop.outcome !== 'unavailable') return desktop.outcome
+      // No remote/desktop UI was available to answer. Re-list the request for
+      // the phone and keep waiting until it answers or the tool cancels.
+      approval.delegated = false
+      this.broadcastApprovals()
       const remaining = await Promise.race([phoneResult, aborted])
       if (remaining.source === 'phone') return normalizeOutcome(remaining.outcome)
       return 'cancelled'
     } finally {
+      if (graceTimer) clearTimeout(graceTimer)
       if (onAbort && signal) signal.removeEventListener('abort', onAbort)
       if (this.approvals.get(approval.id) === approval) {
         this.approvals.delete(approval.id)

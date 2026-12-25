@@ -1260,7 +1260,7 @@
   function openModelSheet() {
     if (!state.config || !state.chat.id) return
     if (!supportsModels()) {
-      showToast('电脑端 DSH 需要重启并更新到 v1.2.3 后才能切换模型。')
+      showToast('电脑端 DSH 需要重启并更新到 v1.2.4 后才能切换模型。')
       return
     }
     openSheet('model')
@@ -1269,7 +1269,7 @@
   function openEffortSheet() {
     if (!state.config || !state.chat.id) return
     if (!supportsModels()) {
-      showToast('电脑端 DSH 需要重启并更新到 v1.2.3 后才能切换推理等级。')
+      showToast('电脑端 DSH 需要重启并更新到 v1.2.4 后才能切换推理等级。')
       return
     }
     var info = selectedModelForChat()
@@ -1400,7 +1400,7 @@
     if (!supported) {
       elements.quotaAccountName.textContent = '额度'
       elements.quotaAccountMeta.textContent = '需要重启并更新 DSH'
-      elements.quotaNote.textContent = '电脑端 DSH 需要完全退出并重新打开到 v1.2.3 后才能读取账号额度。'
+      elements.quotaNote.textContent = '电脑端 DSH 需要完全退出并重新打开到 v1.2.4 后才能读取账号额度。'
       return
     }
     if (!q.data) {
@@ -1480,7 +1480,7 @@
     elements.settingsServerName.textContent = (config.server && config.server.name) || '我的电脑'
     elements.settingsDeviceName.textContent = '此手机 · ' + ((config.device && config.device.name) || '已配对')
     elements.settingsUrl.textContent = config.baseUrl.replace(/^https?:\/\//, '')
-    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.2.3')
+    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.2.4')
     elements.settingsDshVersion.textContent = 'v' + ((config.server && config.server.dshVersion) || '—')
     elements.settingsDeviceId.textContent = (config.device && config.device.name) || '已配对'
     updateThemeControl()
@@ -1910,7 +1910,7 @@
       if (error && error.code === 'UNAUTHORIZED') return
       renderApprovals()
       if (error && error.status === 404) {
-        showToast('这个审批已经结束。')
+        showToast('这个审批已转到电脑端或已经结束。')
         refreshApprovals()
       } else {
         showToast(errorMessage(error))

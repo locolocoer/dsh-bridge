@@ -95,6 +95,7 @@ try {
   bridge = new Bridge({
     controller: fakeController,
     permissionPresets,
+    approvalPhoneGraceMs: 2500,
     config: { port, adminPort, stateDir: path.join(tmp, 'state'), serverName: 'Permission UI PC', host: '127.0.0.1' },
     rootDir: path.join(root, 'plugin'),
     version: '1.2.0-test',
@@ -168,7 +169,7 @@ try {
   const allowedPromise = bridge.handleApprovalRequest(allowed.request, () => new Promise(() => {}))
   await page.waitFor("!document.getElementById('approvalPanel').hidden", { timeout: 12000 })
   const approvalUi = await page.evaluate("(() => { const allow = document.getElementById('approvalAllowBtn'); const reject = document.getElementById('approvalRejectBtn'); const r = allow.getBoundingClientRect(); const rr = reject.getBoundingClientRect(); return { text: document.getElementById('approvalPanel').innerText, allowW: Math.round(r.width), allowH: Math.round(r.height), rejectW: Math.round(rr.width), rejectH: Math.round(rr.height), allowLabel: allow.getAttribute('aria-label'), rejectLabel: reject.getAttribute('aria-label') } })()")
-  check(approvalUi.text.includes('需要你的审批') && approvalUi.text.includes('pwsh') && approvalUi.text.includes('请求写入工作区外的文件'), 'phone shows the tool name and localized approval reason as soon as the request arrives')
+  check(approvalUi.text.includes('需要你的审批') && approvalUi.text.includes('pwsh') && approvalUi.text.includes('请求写入工作区外的文件') && approvalUi.text.includes('自动转到电脑端'), 'phone shows the tool name, localized reason and desktop-fallback note as soon as the request arrives')
   check(approvalUi.allowW >= 44 && approvalUi.allowH >= 44 && approvalUi.rejectW >= 44 && approvalUi.rejectH >= 44 && approvalUi.allowLabel && approvalUi.rejectLabel, 'approval buttons meet 44×44 and carry accessible names')
   await sleep(200)
   await page.screenshot(path.join(screenshots, '21-approval-request.png'))
