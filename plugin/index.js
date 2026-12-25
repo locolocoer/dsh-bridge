@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { createBridge } from './src/bridge.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-let packageVersion = '1.1.6'
+let packageVersion = '1.2.0'
 try {
   packageVersion = JSON.parse(fs.readFileSync(path.join(here, 'package.json'), 'utf8')).version || packageVersion
 } catch {}
@@ -41,6 +41,7 @@ export function apply(ctx, config = {}) {
       controller: ctx.sessionController,
       fileUploads: typeof ctx.get === 'function' ? ctx.get('fileUploads') : ctx.fileUploads,
       attachments: typeof ctx.get === 'function' ? ctx.get('attachments') : ctx.attachments,
+      permissionPresets: typeof ctx.get === 'function' ? ctx.get('permissionPresets') : ctx.permissionPresets,
       config,
       rootDir: here,
       version: packageVersion,
@@ -66,6 +67,11 @@ export function apply(ctx, config = {}) {
       ctx.on('api-session/activity', (sessionId) => notify(sessionId, 'api-session/activity')),
       ctx.on('api-session/added', (summary) => notify(summary, 'api-session/added')),
       ctx.on('api-session/removed', (sessionId) => notify(sessionId, 'api-session/removed')),
+      ctx.on('approval/request', (request, next) => {
+        const current = bridge
+        if (!current) return next()
+        return current.handleApprovalRequest(request, next)
+      }, { prepend: true }),
     ]
 
     return () => {

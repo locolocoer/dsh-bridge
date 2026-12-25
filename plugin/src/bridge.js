@@ -217,6 +217,7 @@ export class Bridge {
     if (!this.controller) throw new Error('dsh-pocket-bridge: sessionController is unavailable')
     this.fileUploads = options.fileUploads || (typeof this.ctx?.get === 'function' ? this.ctx.get('fileUploads') : null) || this.ctx?.fileUploads || null
     this.attachments = options.attachments || (typeof this.ctx?.get === 'function' ? this.ctx.get('attachments') : null) || this.ctx?.attachments || null
+    this.permissionPresets = options.permissionPresets || (typeof this.ctx?.get === 'function' ? this.ctx.get('permissionPresets') : null) || this.ctx?.permissionPresets || null
     this.maxUploadBytes = Number.isFinite(options.maxUploadBytes) && options.maxUploadBytes > 0 ? options.maxUploadBytes : MAX_UPLOAD_BYTES
     this.maxImageUploadBytes = Number.isFinite(options.maxImageUploadBytes) && options.maxImageUploadBytes > 0 ? options.maxImageUploadBytes : MAX_IMAGE_UPLOAD_BYTES
 
@@ -237,7 +238,7 @@ export class Bridge {
 
     this.packageDir = options.rootDir || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
     this.publicDir = path.join(this.packageDir, 'public')
-    this.version = options.version || '1.1.6'
+    this.version = options.version || '1.2.0'
     this.dshVersion = options.dshVersion || 'unknown'
     this.startedAt = Date.now()
     this.server = null
@@ -251,6 +252,7 @@ export class Bridge {
     this.sseClients = new Set()
     this.fileGrants = new Map()
     this.attachmentGrants = new Map()
+    this.approvals = new Map()
     this.attachmentSecret = crypto.randomBytes(32)
     this.heartbeat = null
     this.changeTimer = null
@@ -470,6 +472,10 @@ export class Bridge {
     this.closed = true
     if (this.heartbeat) clearInterval(this.heartbeat)
     if (this.changeTimer) clearTimeout(this.changeTimer)
+    for (const approval of [...this.approvals.values()]) {
+      try { approval.resolvePhone?.('unavailable') } catch {}
+    }
+    this.approvals.clear()
     for (const client of this.sseClients) {
       try {
         client.res.end()
@@ -920,7 +926,7 @@ export class Bridge {
       sendJson(res, 200, {
         device: { id: device.id, name: device.name, createdAt: device.createdAt },
         server: this.serverInfo(),
-        features: { send: true, cancel: true, createSession: true, liveUpdates: true, olderMessages: true, files: true, uploads: true, attachments: true },
+        features: { send: true, cancel: true, createSession: true, liveUpdates: true, olderMessages: true, files: true, uploads: true, attachments: true, permissions: true, approvals: true },
         generatedAt: Date.now(),
       })
       return
@@ -971,6 +977,25 @@ export class Bridge {
       return sendJson(res, 405, { error: 'method_not_allowed' })
     }
 
+    if (pathname === '/api/permissions') {
+      if (method !== 'GET') return sendJson(res, 405, { error: 'method_not_allowed' })
+      await this.handlePermissionsRead(req, res, url)
+      return
+    }
+
+    if (pathname === '/api/approvals') {
+      if (method !== 'GET') return sendJson(res, 405, { error: 'method_not_allowed' })
+      sendJson(res, 200, { approvals: this.publicApprovals(), generatedAt: Date.now() })
+      return
+    }
+
+    const approvalDecisionMatch = /^\/api\/approvals\/([^/]+)\/decision$/.exec(pathname)
+    if (approvalDecisionMatch) {
+      if (method !== 'POST') return sendJson(res, 405, { error: 'method_not_allowed' })
+      await this.handleApprovalDecision(req, res, approvalDecisionMatch[1])
+      return
+    }
+
     const eventsMatch = /^\/api\/sessions\/([^/]+)\/events$/.exec(pathname)
     const detailMatch = /^\/api\/sessions\/([^/]+)$/.exec(pathname)
     const fileMatch = /^\/api\/sessions\/([^/]+)\/file$/.exec(pathname)
@@ -978,6 +1003,7 @@ export class Bridge {
     const cancelMatch = /^\/api\/sessions\/([^/]+)\/cancel$/.exec(pathname)
     const uploadsMatch = /^\/api\/sessions\/([^/]+)\/uploads$/.exec(pathname)
     const attachmentMatch = /^\/api\/sessions\/([^/]+)\/attachments\/(image|file)$/.exec(pathname)
+    const permissionMatch = /^\/api\/sessions\/([^/]+)\/permission$/.exec(pathname)
 
     if (detailMatch || eventsMatch) {
       if (method !== 'GET') return sendJson(res, 405, { error: 'method_not_allowed' })
@@ -1008,6 +1034,14 @@ export class Bridge {
       const sessionId = this.sessionIdFromPath(attachmentMatch[1])
       if (!sessionId) return sendJson(res, 400, { error: 'bad_session_id', message: '会话标识不正确' })
       await this.handleAttachmentRead(req, res, url, sessionId, attachmentMatch[2], method)
+      return
+    }
+
+    if (permissionMatch) {
+      if (method !== 'POST') return sendJson(res, 405, { error: 'method_not_allowed' })
+      const sessionId = this.sessionIdFromPath(permissionMatch[1])
+      if (!sessionId) return sendJson(res, 400, { error: 'bad_session_id', message: '会话标识不正确' })
+      await this.handlePermissionSet(req, res, sessionId)
       return
     }
 
@@ -1421,6 +1455,235 @@ export class Bridge {
     }
   }
 
+  permissionService() {
+    if (this.permissionPresets) return this.permissionPresets
+    try {
+      return (typeof this.ctx?.get === 'function' ? this.ctx.get('permissionPresets') : null) || this.ctx?.permissionPresets || null
+    } catch {
+      return null
+    }
+  }
+
+  publicPermissionCatalog(catalog) {
+    if (!catalog || typeof catalog !== 'object' || !Array.isArray(catalog.options)) return null
+    const options = []
+    for (const raw of catalog.options) {
+      if (!raw || typeof raw.value !== 'string' || !raw.value) continue
+      const option = { value: raw.value, name: typeof raw.name === 'string' && raw.name ? raw.name : raw.value }
+      if (typeof raw.description === 'string' && raw.description) option.description = raw.description
+      options.push(option)
+    }
+    return {
+      options,
+      defaultPreset: typeof catalog.defaultPreset === 'string' ? catalog.defaultPreset : '',
+    }
+  }
+
+  async handlePermissionsRead(req, res, url) {
+    const service = this.permissionService()
+    if (!service || typeof service.catalog !== 'function') {
+      sendJson(res, 503, { error: 'permissions_unavailable', message: '权限模式服务不可用，请重启 DSH 后再试' })
+      return
+    }
+    const rawSession = url.searchParams.get('sessionId')
+    let sessionId = ''
+    if (rawSession) {
+      sessionId = this.sessionIdFromPath(rawSession)
+      if (!sessionId) {
+        sendJson(res, 400, { error: 'bad_session_id', message: '会话标识不正确' })
+        return
+      }
+    }
+    let catalog
+    try {
+      catalog = this.publicPermissionCatalog(await service.catalog())
+    } catch (error) {
+      this.respondControllerError(res, error, '读取权限模式失败，请稍后重试')
+      return
+    }
+    let currentValue = null
+    if (sessionId) {
+      try {
+        const raw = await this.listRawSessions(this.signalFor(this.config.readTimeoutMs))
+        const found = raw.find((item) => String(item.sessionId) === sessionId)
+        if (found) currentValue = summaryView(found).permission
+      } catch {}
+    }
+    sendJson(res, 200, { catalog, currentValue, sessionId: sessionId || null })
+  }
+
+  async handlePermissionSet(req, res, sessionId) {
+    let body
+    try {
+      body = await readJsonBody(req, 16 * 1024)
+    } catch (error) {
+      sendJson(res, error.status || 400, { error: error.code || 'bad_request', message: errorText(error) })
+      return
+    }
+    const preset = typeof body.preset === 'string' ? body.preset.trim() : ''
+    if (!preset || preset.length > 120 || /[\u0000-\u001f\u007f]/.test(preset)) {
+      sendJson(res, 400, { error: 'bad_permission_preset', message: '权限模式名称不正确' })
+      return
+    }
+    if ((preset === 'danger-full-access' || preset === 'auto') && body.acknowledge !== true) {
+      sendJson(res, 400, { error: 'full_access_confirmation_required', message: '启用这个权限模式前需要先确认风险。' })
+      return
+    }
+    const service = this.permissionService()
+    if (!service || typeof service.setPreset !== 'function') {
+      sendJson(res, 503, { error: 'permissions_unavailable', message: '权限模式服务不可用，请重启 DSH 后再试' })
+      return
+    }
+    try {
+      const value = await service.setPreset({ sessionId, preset })
+      const currentValue = value && typeof value.currentValue === 'string' ? value.currentValue : preset
+      this.notifyChanged(sessionId, 'permission')
+      sendJson(res, 200, { ok: true, sessionId, currentValue })
+    } catch (error) {
+      this.respondControllerError(res, error, '切换权限模式失败，请稍后重试')
+    }
+  }
+
+  publicApprovals(sessionId = '') {
+    const list = []
+    for (const approval of this.approvals.values()) {
+      if (!approval || approval.settled) continue
+      if (sessionId && approval.sessionId !== sessionId) continue
+      list.push({
+        id: approval.id,
+        sessionId: approval.sessionId,
+        toolName: approval.toolName,
+        callId: approval.callId || null,
+        reason: approval.reason || '',
+        displayReason: approval.displayReason || null,
+        createdAt: approval.createdAt,
+      })
+    }
+    list.sort((a, b) => a.createdAt - b.createdAt)
+    return list
+  }
+
+  broadcastApprovals() {
+    if (this.closed) return
+    const payload = { approvals: this.publicApprovals(), at: Date.now() }
+    for (const client of [...this.sseClients]) this.writeSse(client, 'approvals', payload)
+  }
+
+  async handleApprovalDecision(req, res, rawId) {
+    if (typeof rawId !== 'string' || !/^[A-Za-z0-9_-]{8,100}$/.test(rawId)) {
+      sendJson(res, 400, { error: 'bad_approval_id', message: '审批标识不正确' })
+      return
+    }
+    let body
+    try {
+      body = await readJsonBody(req, 16 * 1024)
+    } catch (error) {
+      sendJson(res, error.status || 400, { error: error.code || 'bad_request', message: errorText(error) })
+      return
+    }
+    const decision = typeof body.decision === 'string' ? body.decision : ''
+    if (decision !== 'allow' && decision !== 'reject') {
+      sendJson(res, 400, { error: 'bad_approval_decision', message: '请选择允许或拒绝' })
+      return
+    }
+    const result = this.decideApproval(rawId, decision)
+    if (!result) {
+      sendJson(res, 404, { error: 'approval_not_pending', message: '这个审批已经结束或不存在' })
+      return
+    }
+    sendJson(res, 200, { ok: true, approval: result })
+  }
+
+  decideApproval(id, decision) {
+    if (decision !== 'allow' && decision !== 'reject') return null
+    const approval = this.approvals.get(id)
+    if (!approval || approval.settled) return null
+    const outcome = decision === 'allow' ? 'allowed-once' : 'rejected'
+    approval.settled = true
+    approval.outcome = outcome
+    this.approvals.delete(id)
+    try { approval.resolvePhone?.(outcome) } catch {}
+    this.broadcastApprovals()
+    return { id, sessionId: approval.sessionId, outcome }
+  }
+
+  async handleApprovalRequest(request, next) {
+    const delegate = typeof next === 'function' ? next : () => Promise.resolve('unavailable')
+    if (this.closed || !request || typeof request !== 'object') return delegate()
+    const agent = request.agent
+    if (!agent || typeof agent !== 'object') return delegate()
+    const session = agent.session
+    if (session?.header?.origin === 'subagent') return delegate()
+    const sessionId = this.sessionIdFromPath(String(agent.id || session?.id || session?.header?.id || ''))
+    if (!sessionId) return delegate()
+    const signal = request.signal
+    if (signal && signal.aborted) return 'cancelled'
+
+    const toolName = typeof request.toolName === 'string' && request.toolName.trim()
+      ? request.toolName.trim().slice(0, 120)
+      : '工具操作'
+    const reason = typeof request.reason === 'string' ? request.reason.trim().slice(0, 2000) : ''
+    let displayReason = null
+    if (request.displayReason && typeof request.displayReason === 'object') {
+      displayReason = {}
+      for (const [locale, text] of Object.entries(request.displayReason)) {
+        if (!/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(locale) || typeof text !== 'string' || !text.trim()) continue
+        displayReason[locale] = text.trim().slice(0, 2000)
+      }
+      if (!Object.keys(displayReason).length) displayReason = null
+    }
+    const approval = {
+      id: crypto.randomUUID(),
+      sessionId,
+      toolName,
+      callId: typeof request.callId === 'string' ? request.callId.slice(0, 200) : null,
+      reason,
+      displayReason,
+      createdAt: Date.now(),
+      settled: false,
+      resolvePhone: null,
+    }
+    const phoneOutcome = new Promise((resolve) => { approval.resolvePhone = resolve })
+    this.approvals.set(approval.id, approval)
+    this.broadcastApprovals()
+
+    const outcomes = new Set(['allowed-once', 'rejected', 'cancelled', 'unavailable'])
+    const normalizeOutcome = (value) => outcomes.has(value) ? value : 'unavailable'
+    const phoneResult = phoneOutcome.then((outcome) => ({ source: 'phone', outcome: normalizeOutcome(outcome) }))
+    const downstream = Promise.resolve().then(() => delegate()).then(
+      (outcome) => ({ source: 'downstream', outcome: normalizeOutcome(outcome) }),
+      () => ({ source: 'downstream', outcome: 'unavailable' }),
+    )
+    let onAbort
+    const aborted = new Promise((resolve) => {
+      if (!signal) return
+      if (signal.aborted) {
+        resolve({ source: 'abort' })
+        return
+      }
+      onAbort = () => resolve({ source: 'abort' })
+      signal.addEventListener('abort', onAbort, { once: true })
+    })
+    try {
+      const first = await Promise.race([phoneResult, downstream, aborted])
+      if (first.source === 'phone') return normalizeOutcome(first.outcome)
+      if (first.source === 'abort') return 'cancelled'
+      if (first.outcome !== 'unavailable') return first.outcome
+      // No normal remote UI answered. Keep the request pending for a phone
+      // decision (which may arrive over SSE / after reconnecting) until the
+      // requesting tool cancels or the bridge closes.
+      const remaining = await Promise.race([phoneResult, aborted])
+      if (remaining.source === 'phone') return normalizeOutcome(remaining.outcome)
+      return 'cancelled'
+    } finally {
+      if (onAbort && signal) signal.removeEventListener('abort', onAbort)
+      if (this.approvals.get(approval.id) === approval) {
+        this.approvals.delete(approval.id)
+        this.broadcastApprovals()
+      }
+    }
+  }
+
   async handleMessageSend(req, res, sessionId) {
     let body
     try {
@@ -1504,6 +1767,7 @@ export class Bridge {
     res.on('close', cleanup)
     res.on('error', cleanup)
     this.writeSse(client, 'hello', { at: Date.now(), server: this.serverInfo(), deviceId: device.id })
+    this.writeSse(client, 'approvals', { approvals: this.publicApprovals(), at: Date.now() })
   }
 
   observeSessionEvent(sessionId, event) {

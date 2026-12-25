@@ -122,6 +122,11 @@
         <span id="listBannerText">与电脑的连接中断，正在重试…</span>
         <button id="listBannerBtn" type="button">重试</button>
       </div>
+      <button id="approvalListBanner" class="approval-list-banner" type="button" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 19 6v5.4c0 4.4-2.8 7.6-7 9.1-4.2-1.5-7-4.7-7-9.1V6l7-2.5Z"/><path d="M12 8v4M12 15.2v.1"/></svg>
+        <span id="approvalListBannerText">有权限审批等待处理</span>
+        <svg class="approval-list-banner-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+      </button>
       <div id="listScroll" class="list-scroll">
         <div id="sessionList" class="session-list" aria-live="polite"></div>
       </div>
@@ -149,8 +154,32 @@
       <div id="chatScroll" class="chat-scroll">
         <div id="chatInner" class="chat-inner" aria-live="polite"></div>
       </div>
+      <section id="approvalPanel" class="approval-panel" role="region" aria-label="权限审批" aria-live="assertive" hidden>
+        <div class="approval-card">
+          <div class="approval-heading">
+            <span class="approval-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.5 19 6v5.4c0 4.4-2.8 7.6-7 9.1-4.2-1.5-7-4.7-7-9.1V6l7-2.5Z"/><path d="M12 8v4M12 15.2v.1"/></svg></span>
+            <div class="approval-heading-copy">
+              <p class="approval-kicker">需要你的审批</p>
+              <h2 class="approval-title">允许 <span id="approvalTool">工具操作</span>？</h2>
+            </div>
+          </div>
+          <p id="approvalReason" class="approval-reason"></p>
+          <div class="approval-actions">
+            <button id="approvalRejectBtn" class="approval-btn approval-reject" type="button" aria-label="拒绝这次操作">拒绝</button>
+            <button id="approvalAllowBtn" class="approval-btn approval-allow" type="button" aria-label="允许这次操作一次">允许一次</button>
+          </div>
+          <p id="approvalQueueText" class="approval-queue" hidden></p>
+        </div>
+      </section>
       <div class="composer-shell">
         <div class="composer-inner">
+          <div class="composer-permission-row">
+            <button id="permissionChip" class="permission-chip" type="button" aria-label="调整当前会话权限" hidden>
+              <svg class="permission-chip-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 19 6v5.4c0 4.4-2.8 7.6-7 9.1-4.2-1.5-7-4.7-7-9.1V6l7-2.5Z"/><path d="m9 12 2 2 4-4"/></svg>
+              <span id="permissionChipText">权限模式</span>
+              <svg class="permission-chip-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+            </button>
+          </div>
           <div id="composerModeRow" class="composer-mode-row" hidden>
             <button id="modeToggle" class="mode-toggle" type="button" aria-label="切换发送方式" title="切换发送方式">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h10M4 17h7"/><path d="m16 15 3 3 3-3"/></svg>
@@ -254,6 +283,31 @@
         在这台手机上断开连接
       </button>
       <p class="sheet-note">这只会清除手机里的配对凭证。要彻底撤销这部手机的访问权限，请在电脑的配对中心移除它。</p>
+    </section>
+
+    <!-- Current-session permission mode sheet -->
+    <section id="permissionSheet" class="sheet permission-sheet" role="dialog" aria-modal="true" aria-labelledby="permissionSheetTitle" hidden>
+      <div class="sheet-grabber"></div>
+      <div class="sheet-head">
+        <div>
+          <h2 id="permissionSheetTitle">权限模式</h2>
+          <p>只影响当前会话，由 DSH 执行。</p>
+        </div>
+        <button id="permissionSheetCloseBtn" class="sheet-close" type="button" aria-label="关闭权限设置">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div id="permissionOptions" class="permission-options" role="radiogroup" aria-label="当前会话权限模式"></div>
+      <p id="permissionSheetNote" class="sheet-note">权限由 DSH 在自己的沙箱与审批策略中执行。切换只影响这个会话，不会改写其它会话。</p>
+      <div id="permissionConfirm" class="permission-confirm" hidden>
+        <h3 id="permissionConfirmTitle" class="permission-confirm-title">确认启用完全权限？</h3>
+        <p id="permissionConfirmText" class="permission-confirm-text"></p>
+        <label class="permission-ack"><input id="permissionAck" type="checkbox"><span>我已了解风险，并愿意继续</span></label>
+        <div class="sheet-actions">
+          <button id="permissionConfirmCancel" class="sheet-btn ghost" type="button">取消</button>
+          <button id="permissionConfirmEnable" class="sheet-btn danger" type="button" disabled>启用完全权限</button>
+        </div>
+      </div>
     </section>
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>

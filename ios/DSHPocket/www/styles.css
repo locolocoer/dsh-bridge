@@ -647,6 +647,54 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visib
 .file-chip.is-pending { cursor: default; }
 .file-chip.is-pending:active { background: var(--surface); }
 
+/* ---------- Permission presets, approvals, and list approval pointer ---------- */
+.composer-permission-row { display: flex; align-items: center; margin: 0 0 .375rem; }
+.permission-chip { display: inline-flex; align-items: center; gap: .375rem; max-width: 100%; min-height: 2.75rem; padding: 0 .75rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text-2); font-family: var(--font); font-size: .8125rem; font-weight: 600; line-height: 1.3; }
+.permission-chip:active { background: var(--fill); }
+.permission-chip-icon { flex: 0 0 auto; width: 1rem; height: 1rem; fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.permission-chip-chevron { flex: 0 0 auto; width: .75rem; height: .75rem; fill: none; stroke: var(--text-3); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.permission-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.approval-panel { flex: 0 0 auto; padding: .5rem .75rem 0; background: var(--bg); }
+.approval-card { width: min(100%, 45rem); margin: 0 auto; padding: .75rem; border: 1px solid var(--running-border); border-radius: 1rem; background: var(--running-bg); color: var(--text); box-shadow: var(--shadow-card); }
+.approval-heading { display: flex; align-items: flex-start; gap: .625rem; }
+.approval-mark { flex: 0 0 auto; display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: .75rem; background: var(--surface); color: var(--running); }
+.approval-mark svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.approval-heading-copy { min-width: 0; }
+.approval-kicker { margin: 0 0 .125rem; color: var(--running); font-size: .75rem; font-weight: 650; line-height: 1.35; }
+.approval-title { margin: 0; color: var(--text); font-family: var(--font-display); font-size: 1rem; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
+.approval-reason { max-height: 7.5rem; margin: .625rem 0 .75rem; overflow: auto; color: var(--text-2); font-size: .9375rem; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }
+.approval-actions { display: grid; grid-template-columns: 1fr 1.45fr; gap: .625rem; }
+.approval-btn { min-height: 2.75rem; padding: .5rem .75rem; border-radius: .75rem; font-family: var(--font); font-size: .9375rem; font-weight: 650; line-height: 1.3; }
+.approval-reject { border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); }
+.approval-allow { border: 0; background: var(--accent-strong); color: var(--on-accent); }
+.approval-btn:disabled { opacity: .55; }
+.approval-queue { margin: .5rem 0 0; color: var(--text-3); font-size: .75rem; line-height: 1.4; }
+.approval-list-banner { flex: 0 0 auto; display: flex; align-items: center; gap: .625rem; width: min(100% - 2.5rem, 45rem); min-height: 3rem; margin: .5rem auto 0; padding: .5rem .75rem; border: 1px solid var(--running-border); border-radius: .875rem; background: var(--running-bg); color: var(--text); font-family: var(--font); text-align: left; }
+.approval-list-banner > svg:first-child { flex: 0 0 auto; width: 1.25rem; height: 1.25rem; fill: none; stroke: var(--running); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.approval-list-banner span { flex: 1 1 auto; min-width: 0; color: var(--text); font-size: .875rem; font-weight: 600; }
+.approval-list-banner-chevron { flex: 0 0 auto; width: .875rem; height: .875rem; fill: none; stroke: var(--text-3); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.permission-sheet { max-height: calc(100dvh - 2rem); overflow-y: auto; }
+.permission-options { display: flex; flex-direction: column; gap: .5rem; margin-top: .25rem; }
+.permission-option { display: flex; align-items: flex-start; gap: .625rem; width: 100%; min-height: 3.75rem; padding: .75rem; border: 1px solid var(--border); border-radius: .875rem; background: var(--surface); text-align: left; }
+.permission-option:active { background: var(--surface-2); }
+.permission-option.is-active { border-color: var(--accent); background: var(--accent-faint); }
+.permission-option-mark { flex: 0 0 auto; display: grid; place-items: center; width: 1.25rem; height: 1.25rem; margin-top: .125rem; border: 1.5px solid var(--border-strong); border-radius: 50%; color: var(--accent); }
+.permission-option.is-active .permission-option-mark { border-color: var(--accent); background: var(--accent-soft); }
+.permission-option-mark svg { width: .75rem; height: .75rem; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.permission-option-copy { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: .1875rem; }
+.permission-option-copy strong { color: var(--text); font-size: .9375rem; font-weight: 650; line-height: 1.35; }
+.permission-option-copy span { color: var(--text-2); font-size: .8125rem; line-height: 1.45; overflow-wrap: anywhere; }
+.permission-option-risk { flex: 0 0 auto; padding: .125rem .375rem; border-radius: 999px; background: var(--running-bg); color: var(--running); font-size: .6875rem; font-weight: 650; line-height: 1.5; white-space: nowrap; }
+.permission-loading, .permission-error { margin: 0; padding: 1rem .25rem; color: var(--text-2); font-size: .9375rem; line-height: 1.5; text-align: center; }
+.permission-error { color: var(--danger); }
+.permission-confirm { margin-top: .25rem; }
+.permission-confirm-title { margin: 0 0 .5rem; color: var(--text); font-family: var(--font-display); font-size: 1.125rem; font-weight: 650; line-height: 1.35; }
+.permission-confirm-text { margin: 0 0 .75rem; color: var(--text-2); font-size: .9375rem; line-height: 1.55; }
+.permission-ack { display: flex; align-items: flex-start; gap: .625rem; min-height: 2.75rem; padding: .375rem 0; color: var(--text); font-size: .9375rem; line-height: 1.45; }
+.permission-ack input { flex: 0 0 auto; width: 1.375rem; height: 1.375rem; margin: .125rem 0 0; accent-color: var(--accent-strong); }
+.permission-ack span { flex: 1 1 auto; }
+.sheet-btn.danger { border: 1px solid var(--danger-border); background: var(--danger-bg); color: var(--danger); }
+
 /* ---------- Toast ---------- */
 .toast {
   position: fixed; left: 50%; bottom: calc(1.75rem + env(safe-area-inset-bottom)); z-index: 80; width: max-content; max-width: calc(100% - 2rem);

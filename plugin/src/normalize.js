@@ -229,6 +229,10 @@ export function summaryView(summary, preview = '') {
     : typeof values.lastMessagePreview === 'string'
       ? values.lastMessagePreview
       : ''
+  const permission = values.permissions && typeof values.permissions === 'object'
+    && typeof values.permissions.currentValue === 'string'
+    ? values.permissions.currentValue
+    : null
   return {
     id: String(summary.sessionId),
     title: title || '未命名对话',
@@ -236,6 +240,7 @@ export function summaryView(summary, preview = '') {
     updatedAt: Number(summary.updatedAt) || 0,
     running: Boolean(summary.running),
     blank: Boolean(summary.blank),
+    permission,
     agentAvailable: Boolean(summary.agentAvailable),
     origin: summary.origin || null,
     parentSessionId: summary.parentSessionId || null,

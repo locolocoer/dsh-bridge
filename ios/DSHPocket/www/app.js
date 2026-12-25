@@ -208,6 +208,8 @@
     },
     ui: { sheet: null, newCwd: '', projects: [], newBusy: false },
     file: { open: false, ref: null, trigger: null, requestId: 0, loading: false, error: null, blob: null, blobUrl: '', text: '', downloadBusy: false },
+    permissions: { sessionId: null, catalog: null, current: '', loading: false, error: null, pendingPreset: null, busy: false },
+    approvals: [], approvalsAt: 0, approvalsFetchPromise: null, approvalBusy: false,
     booted: false,
     toastTimer: null,
   }
@@ -220,13 +222,19 @@
       'connectSubmit', 'connectSubmitText', 'importLinkBtn', 'listView', 'serverChip', 'serverChipText',
       'settingsBtn', 'listKicker', 'newSessionBtn', 'runSummary', 'refreshListBtn', 'searchInput',
       'clearSearchBtn', 'filterRow', 'countAll', 'countRunning', 'listBanner', 'listBannerText', 'listBannerBtn',
+      'approvalListBanner', 'approvalListBannerText',
       'listScroll', 'sessionList', 'chatView', 'chatBackBtn', 'chatTitle', 'chatSub', 'chatSubText', 'stopBtn',
       'chatRefreshBtn', 'chatBanner', 'chatBannerText', 'chatBannerBtn', 'chatScroll', 'chatInner',
+      'approvalPanel', 'approvalTool', 'approvalReason', 'approvalRejectBtn', 'approvalAllowBtn', 'approvalQueueText',
       'composerModeRow', 'modeToggle', 'modeToggleText', 'queueHint', 'composerAttachments', 'attachBtn', 'fileInput', 'composerInput', 'sendBtn',
+      'permissionChip', 'permissionChipText',
       'sheetBackdrop', 'newSheet', 'newSheetCloseBtn', 'newProjectList', 'newProjectNote', 'newCancelBtn',
       'newCreateBtn', 'settingsSheet', 'settingsCloseBtn', 'settingsServerName', 'settingsDeviceName',
       'settingsOnline', 'settingsUrl', 'settingsBridgeVersion', 'settingsDshVersion', 'settingsDeviceId',
-      'disconnectBtn', 'themeControl', 'fileViewer', 'fileViewerCloseBtn', 'fileViewerTitle', 'fileViewerSub',
+      'disconnectBtn', 'themeControl', 'permissionSheet', 'permissionSheetCloseBtn', 'permissionOptions', 'permissionSheetNote',
+      'permissionConfirm', 'permissionConfirmTitle', 'permissionConfirmText', 'permissionAck', 'permissionConfirmCancel',
+      'permissionConfirmEnable',
+      'fileViewer', 'fileViewerCloseBtn', 'fileViewerTitle', 'fileViewerSub',
       'fileViewerDownloadBtn', 'fileViewerBody', 'toast',
     ].forEach(function (id) { elements[id] = byId(id) })
   }
@@ -409,6 +417,7 @@
     if (!state.config) return
     closeFileViewer()
     clearUploadDrafts()
+    clearApprovalState()
     var lastBase = state.config.baseUrl
     stopEvents()
     state.config = null
@@ -493,8 +502,19 @@
           if (eventName === 'hello') {
             state.sse.connected = true
             if (!state.netKnown) setOnline(true)
+            if (data && data.server && typeof data.server === 'object') {
+              state.config.server = Object.assign({}, state.config.server || {}, data.server)
+              saveStored(STORAGE.config, state.config)
+            }
+            if (state.route.name === 'chat') renderPermissionChip()
+            renderApprovals()
+            if (supportsPermissions()) refreshApprovals()
           } else if (eventName === 'changed' && data) {
             onServerChanged(data)
+          } else if (eventName === 'approvals' && data) {
+            state.approvals = Array.isArray(data.approvals) ? data.approvals : []
+            state.approvalsAt = Date.now()
+            renderApprovals()
           }
         }
       }
@@ -598,6 +618,7 @@
       if (!newConfig) throw makeError('电脑返回的数据不完整。', 'BAD_PAIR_RESPONSE')
       state.config = newConfig
       saveStored(STORAGE.config, newConfig)
+      clearApprovalState()
       state.lastServerUrl = baseUrl
       saveStored(STORAGE.lastServer, baseUrl)
       state.sessions = []
@@ -928,8 +949,10 @@
     closeSheet(false)
     showOnly('list')
     renderList()
+    renderApprovals()
     updateConnectionUi()
     var fresh = Boolean(options.fresh)
+    if (supportsPermissions()) refreshApprovals()
     if (fresh || !state.sessionsLoaded) await refreshSessions({ silent: state.sessions.length > 0 })
     else if (Date.now() - state.sessionsAt > 12000) refreshSessions({ silent: true })
   }
@@ -983,8 +1006,10 @@
     elements.sheetBackdrop.hidden = !name
     elements.newSheet.hidden = name !== 'new'
     elements.settingsSheet.hidden = name !== 'settings'
+    elements.permissionSheet.hidden = name !== 'permission'
     if (name === 'new') prepareNewSheet()
     if (name === 'settings') prepareSettingsSheet()
+    if (name === 'permission') preparePermissionSheet()
   }
 
   function closeSheet(clearState) {
@@ -993,6 +1018,8 @@
     elements.sheetBackdrop.hidden = true
     elements.newSheet.hidden = true
     elements.settingsSheet.hidden = true
+    elements.permissionSheet.hidden = true
+    state.permissions.pendingPreset = null
     if (clearState) state.ui.newBusy = false
   }
 
@@ -1040,7 +1067,7 @@
     elements.settingsServerName.textContent = (config.server && config.server.name) || '我的电脑'
     elements.settingsDeviceName.textContent = '此手机 · ' + ((config.device && config.device.name) || '已配对')
     elements.settingsUrl.textContent = config.baseUrl.replace(/^https?:\/\//, '')
-    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.1.6')
+    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.2.0')
     elements.settingsDshVersion.textContent = 'v' + ((config.server && config.server.dshVersion) || '—')
     elements.settingsDeviceId.textContent = (config.device && config.device.name) || '已配对'
     updateThemeControl()
@@ -1076,6 +1103,7 @@
     if (!window.confirm('在这台手机上断开与 “' + name + '” 的连接吗？\n之后需要重新配对才能继续使用。')) return
     closeFileViewer()
     clearUploadDrafts()
+    clearApprovalState()
     var lastBase = state.config.baseUrl
     stopEvents()
     state.config = null
@@ -1145,6 +1173,8 @@
     autosizeInput()
     showOnly('chat')
     renderChatHeader()
+    renderApprovals()
+    if (supportsPermissions()) refreshApprovals()
     elements.chatInner.innerHTML = skeletonMessages()
     updateComposer()
     updateConnectionUi()
@@ -1168,6 +1198,328 @@
     }
   }
 
+  /* ---------------- permission presets + approvals ---------------- */
+
+  var PERMISSION_PRESET_LABELS = {
+    'read-only': '仅可查看',
+    'workspace-write': '工作区内修改',
+    'danger-full-access': '完全权限',
+    'auto': '自动审查',
+  }
+  var PERMISSION_PRESET_DESCRIPTIONS = {
+    'read-only': '只读查看；不能修改文件，也不能执行需要写权限的命令。',
+    'workspace-write': '可以修改工作区内的文件；需要更高权限的操作会请求你的审批。',
+    'danger-full-access': '减少确认步骤，可以直接执行敏感操作、修改文件或运行外部命令。只应在信任当前任务时使用。',
+    'auto': '无沙箱运行；每次工具调用前由同一模型实验性审查，仍属实验性并会消耗额外 token。',
+  }
+  var PERMISSION_CONFIRM_COPY = {
+    'danger-full-access': {
+      title: '确认启用完全权限？',
+      description: '启用完全权限后，智能体将减少确认步骤，并且可以直接执行更多操作，包括敏感操作、文件修改或外部命令。仅建议在你信任当前任务时使用。',
+      acknowledge: '我已了解风险，并愿意继续',
+      enable: '启用完全权限',
+    },
+    'auto': {
+      title: '确认启用自动审查（实验）？',
+      description: '自动审查不使用沙箱。每次原生工具调用前，都会由与当前 agent 相同的模型进行审查；审查拒绝的调用由你批准或拒绝。此功能仍属实验性，可能误放行或误拒绝，并会消耗额外 token。',
+      acknowledge: '我已了解这些风险，并愿意继续',
+      enable: '启用自动审查',
+    },
+  }
+
+  function bridgeVersionParts(value) {
+    var match = /^(\d+)\.(\d+)\.(\d+)/.exec(String(value || ''))
+    return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null
+  }
+
+  function bridgeSupports(major, minor, patch) {
+    var version = bridgeVersionParts(state.config && state.config.server && state.config.server.bridgeVersion)
+    if (!version) return false
+    if (version[0] !== major) return version[0] > major
+    if (version[1] !== minor) return version[1] > minor
+    return version[2] >= patch
+  }
+
+  function supportsPermissions() {
+    return Boolean(state.config && bridgeSupports(1, 2, 0))
+  }
+
+  function permissionLabel(value) {
+    return PERMISSION_PRESET_LABELS[value] || value || '权限模式'
+  }
+
+  function permissionOptionLabel(option) {
+    if (!option) return '权限模式'
+    return PERMISSION_PRESET_LABELS[option.value] || option.name || option.value || '权限模式'
+  }
+
+  function permissionDescription(option) {
+    if (!option) return ''
+    return PERMISSION_PRESET_DESCRIPTIONS[option.value] || option.description || '由 DSH 配置的权限模式。'
+  }
+
+  function requiresPermissionConfirmation(value) {
+    return value === 'danger-full-access' || value === 'auto'
+  }
+
+  function currentPermissionForChat() {
+    var detail = state.chat.detail
+    if (detail && detail.session && typeof detail.session.permission === 'string' && detail.session.permission) return detail.session.permission
+    var cached = cachedSession(state.chat.id)
+    return cached && typeof cached.permission === 'string' ? cached.permission : ''
+  }
+
+  function renderPermissionChip() {
+    if (!elements.permissionChip) return
+    var supported = supportsPermissions() && Boolean(state.chat.id)
+    elements.permissionChip.hidden = !supported
+    if (!supported) return
+    var current = currentPermissionForChat()
+    elements.permissionChipText.textContent = current ? permissionLabel(current) : '设置权限'
+    elements.permissionChip.setAttribute('aria-label', current ? '当前会话权限：' + permissionLabel(current) + '，点按调整' : '调整当前会话权限')
+    elements.permissionChip.dataset.permission = current
+  }
+
+  function renderPermissionSheet() {
+    if (!elements.permissionOptions) return
+    var p = state.permissions
+    var confirming = Boolean(p.pendingPreset)
+    elements.permissionOptions.hidden = confirming
+    elements.permissionConfirm.hidden = !confirming
+    elements.permissionSheetNote.hidden = confirming
+    if (confirming) {
+      var copy = PERMISSION_CONFIRM_COPY[p.pendingPreset] || {
+        title: '确认启用这个权限模式？', description: '这个权限模式会减少或改变 DSH 的确认步骤。', acknowledge: '我已了解风险，并愿意继续', enable: '启用',
+      }
+      elements.permissionConfirmTitle.textContent = copy.title
+      elements.permissionConfirmText.textContent = copy.description
+      elements.permissionConfirmEnable.textContent = copy.enable
+      elements.permissionConfirmEnable.disabled = Boolean(p.busy || !elements.permissionAck.checked)
+      elements.permissionConfirmCancel.disabled = Boolean(p.busy)
+      return
+    }
+    if (p.loading) {
+      elements.permissionOptions.innerHTML = '<p class="permission-loading">正在读取权限模式…</p>'
+      return
+    }
+    if (p.error) {
+      elements.permissionOptions.innerHTML = '<p class="permission-error" role="alert">' + esc(errorMessage(p.error)) + '</p><button type="button" class="empty-action" data-permission-action="retry">再试一次</button>'
+      return
+    }
+    var options = p.catalog && Array.isArray(p.catalog.options) ? p.catalog.options : []
+    if (!options.length) {
+      elements.permissionOptions.innerHTML = '<p class="permission-error">DSH 没有提供可选的权限模式。</p>'
+      return
+    }
+    var html = ''
+    options.forEach(function (option) {
+      if (!option || typeof option.value !== 'string' || !option.value) return
+      var active = option.value === p.current
+      html += '<button type="button" class="permission-option' + (active ? ' is-active' : '') + '" data-permission-preset="' + esc(option.value) + '" role="radio" aria-checked="' + (active ? 'true' : 'false') + '"' + (p.busy ? ' disabled' : '') + '>'
+      html += '<span class="permission-option-mark" aria-hidden="true">' + (active ? '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>' : '') + '</span>'
+      html += '<span class="permission-option-copy"><strong>' + esc(permissionOptionLabel(option)) + '</strong><span>' + esc(permissionDescription(option)) + '</span></span>'
+      if (option.value === 'danger-full-access') html += '<span class="permission-option-risk">高风险</span>'
+      else if (option.value === 'auto') html += '<span class="permission-option-risk">实验</span>'
+      html += '</button>'
+    })
+    elements.permissionOptions.innerHTML = html
+  }
+
+  function preparePermissionSheet() {
+    var p = state.permissions
+    if (!state.config || !state.chat.id) return
+    var sid = state.chat.id
+    p.sessionId = sid
+    p.catalog = null
+    p.current = currentPermissionForChat()
+    p.loading = true
+    p.error = null
+    p.pendingPreset = null
+    p.busy = false
+    elements.permissionAck.checked = false
+    elements.permissionConfirmEnable.disabled = true
+    renderPermissionSheet()
+    apiFetch('/api/permissions?sessionId=' + encodeURIComponent(sid), { timeout: 15000 }).then(function (result) {
+      if (state.permissions.sessionId !== sid) return
+      state.permissions.loading = false
+      state.permissions.catalog = result && result.catalog ? result.catalog : null
+      if (result && typeof result.currentValue === 'string') {
+        state.permissions.current = result.currentValue
+        if (state.chat.id === sid && state.chat.detail && state.chat.detail.session) state.chat.detail.session.permission = result.currentValue
+      }
+      if (state.ui.sheet === 'permission') renderPermissionSheet()
+      renderPermissionChip()
+    }).catch(function (error) {
+      if (state.permissions.sessionId !== sid) return
+      state.permissions.loading = false
+      state.permissions.error = error
+      if (state.ui.sheet === 'permission') renderPermissionSheet()
+    })
+  }
+
+  function openPermissionSheet() {
+    if (!state.config || !state.chat.id) return
+    if (!supportsPermissions()) {
+      showToast('电脑端 DSH 需要重启并更新到支持权限模式的版本后才能调整。')
+      return
+    }
+    openSheet('permission')
+  }
+
+  function setPermissionPreset(preset) {
+    if (!preset || !state.config || !state.chat.id) return
+    var p = state.permissions
+    if (p.busy) return
+    var sid = state.chat.id
+    p.busy = true
+    p.error = null
+    renderPermissionSheet()
+    apiFetch('/api/sessions/' + encodeURIComponent(sid) + '/permission', {
+      method: 'POST',
+      timeout: 15000,
+      body: { preset: preset, acknowledge: requiresPermissionConfirmation(preset) ? true : undefined },
+    }).then(function (result) {
+      if (state.permissions.sessionId !== sid) return
+      p.busy = false
+      p.pendingPreset = null
+      var current = result && typeof result.currentValue === 'string' ? result.currentValue : preset
+      p.current = current
+      if (state.chat.id === sid && state.chat.detail && state.chat.detail.session) state.chat.detail.session.permission = current
+      var cached = cachedSession(sid)
+      if (cached) cached.permission = current
+      closeSheet()
+      renderPermissionChip()
+      refreshSessions({ silent: true })
+      showToast('当前会话权限：' + permissionLabel(current))
+    }).catch(function (error) {
+      if (state.permissions.sessionId !== sid) return
+      p.busy = false
+      if (error && error.code === 'UNAUTHORIZED') return
+      p.error = error
+      p.pendingPreset = null
+      renderPermissionSheet()
+      showToast(errorMessage(error))
+    })
+  }
+
+  function choosePermissionPreset(preset) {
+    var p = state.permissions
+    if (!preset || p.busy || p.loading || p.error) return
+    if (preset === p.current) return
+    if (requiresPermissionConfirmation(preset)) {
+      p.pendingPreset = preset
+      elements.permissionAck.checked = false
+      renderPermissionSheet()
+      return
+    }
+    setPermissionPreset(preset)
+  }
+
+  function approvalReasonText(approval) {
+    if (approval && approval.displayReason && typeof approval.displayReason === 'object') {
+      var keys = ['zh-CN', 'zh', 'zh_CN', 'en']
+      for (var i = 0; i < keys.length; i += 1) {
+        var text = approval.displayReason[keys[i]]
+        if (typeof text === 'string' && text.trim()) return text.trim()
+      }
+    }
+    if (approval && typeof approval.reason === 'string' && approval.reason.trim()) return approval.reason.trim()
+    return 'DSH 需要你确认一项操作。'
+  }
+
+  function sortedApprovals() {
+    if (!state.config || !supportsPermissions()) return []
+    return (state.approvals || []).slice().sort(function (a, b) { return (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0) })
+  }
+
+  function renderApprovals() {
+    var list = sortedApprovals()
+    var current = state.route.name === 'chat' && state.chat.id
+      ? list.filter(function (approval) { return approval.sessionId === state.chat.id })
+      : []
+    var active = current[0] || null
+    if (elements.approvalPanel) {
+      elements.approvalPanel.hidden = !active
+      if (active) {
+        elements.approvalTool.textContent = active.toolName || '工具操作'
+        elements.approvalReason.textContent = approvalReasonText(active)
+        elements.approvalQueueText.hidden = current.length <= 1
+        elements.approvalQueueText.textContent = current.length > 1 ? '这个会话还有 ' + (current.length - 1) + ' 个审批等待处理。' : ''
+        elements.approvalAllowBtn.disabled = Boolean(state.approvalBusy)
+        elements.approvalRejectBtn.disabled = Boolean(state.approvalBusy)
+      }
+    }
+    if (elements.approvalListBanner) {
+      var showBanner = state.route.name === 'list' && list.length > 0
+      elements.approvalListBanner.hidden = !showBanner
+      if (showBanner) elements.approvalListBannerText.textContent = '有 ' + list.length + ' 个权限审批等待处理'
+    }
+  }
+
+  function refreshApprovals() {
+    if (!state.config || !supportsPermissions()) return Promise.resolve()
+    if (state.approvalsFetchPromise) return state.approvalsFetchPromise
+    var promise = apiFetch('/api/approvals', { timeout: 12000 }).then(function (result) {
+      state.approvalsAt = Date.now()
+      if (!state.config) return
+      state.approvals = result && Array.isArray(result.approvals) ? result.approvals : []
+      renderApprovals()
+    }).catch(function (error) {
+      state.approvalsAt = Date.now()
+      if (error && error.code === 'UNAUTHORIZED') return
+    }).finally(function () {
+      if (state.approvalsFetchPromise === promise) state.approvalsFetchPromise = null
+    })
+    state.approvalsFetchPromise = promise
+    return promise
+  }
+
+  function submitApproval(decision) {
+    if (state.approvalBusy || !state.config || state.route.name !== 'chat') return
+    var list = sortedApprovals().filter(function (approval) { return approval.sessionId === state.chat.id })
+    var active = list[0]
+    if (!active || !active.id) return
+    if (decision !== 'allow' && decision !== 'reject') return
+    state.approvalBusy = true
+    renderApprovals()
+    var id = active.id
+    apiFetch('/api/approvals/' + encodeURIComponent(id) + '/decision', {
+      method: 'POST', timeout: 16000, body: { decision: decision }, 
+    }).then(function () {
+      state.approvalBusy = false
+      state.approvals = (state.approvals || []).filter(function (approval) { return approval.id !== id })
+      renderApprovals()
+      showToast(decision === 'allow' ? '已允许这次操作。' : '已拒绝这次操作。')
+      refreshApprovals()
+    }).catch(function (error) {
+      state.approvalBusy = false
+      if (error && error.code === 'UNAUTHORIZED') return
+      renderApprovals()
+      if (error && error.status === 404) {
+        showToast('这个审批已经结束。')
+        refreshApprovals()
+      } else {
+        showToast(errorMessage(error))
+      }
+    })
+  }
+
+  function clearApprovalState() {
+    state.approvals = []
+    state.approvalsAt = 0
+    state.approvalBusy = false
+    state.permissions.sessionId = null
+    state.permissions.catalog = null
+    state.permissions.current = ''
+    state.permissions.loading = false
+    state.permissions.error = null
+    state.permissions.pendingPreset = null
+    state.permissions.busy = false
+    if (elements.permissionAck) elements.permissionAck.checked = false
+    renderApprovals()
+    renderPermissionChip()
+  }
+
   function renderChatHeader() {
     var detail = state.chat.detail
     var cached = cachedSession(state.chat.id)
@@ -1183,6 +1535,7 @@
     elements.chatSubText.textContent = sub
     elements.chatSub.classList.toggle('is-running', running)
     elements.stopBtn.hidden = !running
+    renderPermissionChip()
   }
 
   function skeletonMessages() {
@@ -2320,6 +2673,7 @@
     if (document.visibilityState && document.visibilityState !== 'visible') return
     if (!state.config) return
     var now = Date.now()
+    if (supportsPermissions() && now - (state.approvalsAt || 0) > (state.sse.connected ? 15000 : 4000)) refreshApprovals()
     if (state.route.name === 'list') {
       if (!state.sessionsFetchPromise) {
         var listIdle = state.sse.connected ? 14000 : 6000
@@ -2359,6 +2713,36 @@
     elements.newSheetCloseBtn.addEventListener('click', function () { closeSheet() })
     elements.newCancelBtn.addEventListener('click', function () { closeSheet() })
     elements.sheetBackdrop.addEventListener('click', function () { closeSheet() })
+    elements.permissionChip.addEventListener('click', openPermissionSheet)
+    elements.permissionSheetCloseBtn.addEventListener('click', function () { closeSheet() })
+    elements.permissionOptions.addEventListener('click', function (event) {
+      var option = event.target.closest('[data-permission-preset]')
+      if (option) {
+        choosePermissionPreset(option.dataset.permissionPreset)
+        return
+      }
+      var retry = event.target.closest('[data-permission-action="retry"]')
+      if (retry) preparePermissionSheet()
+    })
+    elements.permissionConfirmCancel.addEventListener('click', function () {
+      state.permissions.pendingPreset = null
+      elements.permissionAck.checked = false
+      renderPermissionSheet()
+    })
+    elements.permissionAck.addEventListener('change', function () {
+      elements.permissionConfirmEnable.disabled = Boolean(state.permissions.busy || !elements.permissionAck.checked)
+    })
+    elements.permissionConfirmEnable.addEventListener('click', function () {
+      if (state.permissions.busy || !elements.permissionAck.checked) return
+      var preset = state.permissions.pendingPreset
+      if (preset) setPermissionPreset(preset)
+    })
+    elements.approvalAllowBtn.addEventListener('click', function () { submitApproval('allow') })
+    elements.approvalRejectBtn.addEventListener('click', function () { submitApproval('reject') })
+    elements.approvalListBanner.addEventListener('click', function () {
+      var first = sortedApprovals()[0]
+      if (first && first.sessionId) openChat(first.sessionId)
+    })
     elements.newProjectList.addEventListener('click', function (event) {
       var option = event.target.closest('[data-cwd]')
       if (!option || state.ui.newBusy) return

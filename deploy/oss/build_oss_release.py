@@ -35,6 +35,9 @@ SCREENSHOTS = [
     ("16-composer-attachments.png", "输入框待发送的图片与文件"),
     ("17-sent-attachments.png", "发送后的图片缩略图与文件卡片"),
     ("18-attachment-preview.png", "会话附件查看器"),
+    ("19-permission-sheet.png", "当前会话权限模式"),
+    ("20-permission-confirm.png", "完全权限风险确认"),
+    ("21-approval-request.png", "手机权限审批"),
 ]
 
 
