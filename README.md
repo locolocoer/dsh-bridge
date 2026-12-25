@@ -402,7 +402,10 @@ curl.exe -sS -o NUL -w "%{http_code}`n" https://fdx.flyingfry.cc/api/trpc/ping  
 
 **1.2.1 验证记录**：
 
-- 待 iOS Actions 构建与 OSS 发布后填入实际 run id、IPA/APK 哈希与公网回读结果；本版只调整输入区“权限胶囊 + 排队发送”同一行布局与提示文案，不改变权限/审批后端逻辑。HTML/CSS/JS 结构与语法检查通过；v1.2.0 的完整权限/审批/上传/HIG 回归见下。
+- `ios-v1.2.1` 标签的 [Release 构建 run 51767366890](https://github.com/locolocoer/dsh-bridge/actions/runs/51767366890) 与 `main` 构建 [51767363628](https://github.com/locolocoer/dsh-bridge/actions/runs/51767363628) **成功**并创建 GitHub Release。Android APK 1.2.1 (versionCode 10) 本地构建成功：**68,511 字节**，SHA-256 `BBAB0D4498B0034F4A79117A0F99CDE777E0C90D7A85EA837855BD4E63B1286A`。
+- 官方 [GitHub Release IPA](https://github.com/locolocoer/dsh-bridge/releases/download/ios-v1.2.1/DSH-Pocket-iOS-1.2.1-unsigned.ipa)：**427,947 字节，SHA-256 `C8FBAA12B2D9A1FEE852B246E9905F0648195E98E5603933673D8A5AAFA1560D`**。Bundle `cn.dsh.pocket` **1.2.1 (10)**、arm64、无签名，`verify-ios-ipa.py` 全部通过。
+- 布局修正：权限胶囊、发送方式切换与提示文字合并到同一个不换行 flex 行，提示改为“回复运行中”并支持窄屏省略；HTML 结构、JS 语法、`bridge.test.mjs` 19 项、`files.test.mjs` 6 项、`uploads.test.mjs` 8 项、`approvals.test.mjs` 7 项与对比度 42/42 回归通过。本轮运行环境的沙箱阻止 Node 子进程启动 Edge，未执行浏览器自动化；v1.2.0 的完整浏览器回归记录保留在下。
+- **OSS 发布**：`oss-v1.2.1` 标签的 Publish OSS release 待填入实际 run id 与公网回读结果。
 
 **1.2.0 验证记录（权限与审批）**：
 
