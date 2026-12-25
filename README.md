@@ -253,7 +253,8 @@ curl.exe -sS -o NUL -w "%{http_code}`n" https://<域名>/api/admin/info  # 必�
 
 - `main` 构建 [run 51706260051](https://github.com/locolocoer/dsh-bridge/actions/runs/51706260051)：**成功**（Xcode 16.4 / iOS 18.5 SDK，`BUILD SUCCEEDED`，arm64，`code object is not signed at all`）。
 - 下载的 artifact `DSH-Pocket-iOS-unsigned` → IPA 402,640 字节，SHA-256 `27DC151F1C3066072B0E89BB96111F8E9EBF77F1EDC632568175C16044C8ED36`；经 `tools/verify-ios-ipa.py` 检查通过：Bundle `cn.dsh.pocket` **1.1.0 (2)**、MinimumOSVersion 15.0、`dshpocket` URL scheme、ATS/本地网络键、`www` 7 个资源、无 `_CodeSignature` 和 provisioning。
-- 推送标签 `ios-v1.1.0` 后，Actions 会再次构建并创建 GitHub Release；Release IPA 的大小和 SHA-256 以该 Release 页面与本文末尾更新为准。
+- `ios-v1.1.0` 标签的 [Release 构建 run 51706550694](https://github.com/locolocoer/dsh-bridge/actions/runs/51706550694)：**成功**并自动创建 GitHub Release；文档同步后的 `main` 构建 [run 51706550445](https://github.com/locolocoer/dsh-bridge/actions/runs/51706550445) 也成功。
+- 官方 [GitHub Release IPA](https://github.com/locolocoer/dsh-bridge/releases/download/ios-v1.1.0/DSH-Pocket-iOS-1.1.0-unsigned.ipa)：**402,640 字节，SHA-256 `6257D517BAF5792A1A9EFBEF1C0E1347585B005730C876434911FDA81DD37FF1`**。已验证解包结构；仓库内 `dist/` 与本地交付包使用同一 Release 文件。
 
 本地校验 IPA：
 
