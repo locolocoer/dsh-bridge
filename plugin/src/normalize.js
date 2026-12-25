@@ -218,6 +218,20 @@ function cleanPreview(value) {
     .slice(0, 120)
 }
 
+function cleanModelSelection(value) {
+  if (!value || typeof value !== 'object' || typeof value.provider !== 'string' || !value.provider || typeof value.model !== 'string' || !value.model) return null
+  const selection = { provider: value.provider.slice(0, 200), model: value.model.slice(0, 300) }
+  if (typeof value.reasoningEffort === 'string' && value.reasoningEffort) selection.reasoningEffort = value.reasoningEffort.slice(0, 120)
+  return selection
+}
+
+function modelSelectionView(value) {
+  if (!value || typeof value !== 'object') return null
+  const lastUsed = cleanModelSelection(value.lastUsed)
+  const next = cleanModelSelection(value.next)
+  return lastUsed || next ? { lastUsed, next } : null
+}
+
 export function summaryView(summary, preview = '') {
   const projections = summary?.projections && typeof summary.projections === 'object'
     ? summary.projections
@@ -233,6 +247,7 @@ export function summaryView(summary, preview = '') {
     && typeof values.permissions.currentValue === 'string'
     ? values.permissions.currentValue
     : null
+  const modelSelection = modelSelectionView(values.modelSelection)
   return {
     id: String(summary.sessionId),
     title: title || '未命名对话',
@@ -241,6 +256,7 @@ export function summaryView(summary, preview = '') {
     running: Boolean(summary.running),
     blank: Boolean(summary.blank),
     permission,
+    modelSelection,
     agentAvailable: Boolean(summary.agentAvailable),
     origin: summary.origin || null,
     parentSessionId: summary.parentSessionId || null,

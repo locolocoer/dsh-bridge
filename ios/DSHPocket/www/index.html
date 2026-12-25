@@ -173,6 +173,18 @@
       </section>
       <div class="composer-shell">
         <div class="composer-inner">
+          <div id="composerModelRow" class="composer-model-row" hidden>
+            <button id="modelChip" class="model-chip" type="button" aria-label="切换模型" hidden>
+              <svg class="model-chip-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4.5 7.2v9.6L12 21l7.5-4.2V7.2L12 3Z"/><path d="m4.5 7.2 7.5 4.3 7.5-4.3M12 11.5V21"/></svg>
+              <span id="modelChipText">选择模型</span>
+              <svg class="model-chip-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+            </button>
+            <button id="effortChip" class="effort-chip" type="button" aria-label="切换推理等级" hidden>
+              <svg class="effort-chip-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 5 13h6l-1 9 8-11h-6l1-9Z"/></svg>
+              <span id="effortChipText">推理 · 默认</span>
+              <svg class="model-chip-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+            </button>
+          </div>
           <div class="composer-controls">
             <button id="permissionChip" class="permission-chip" type="button" aria-label="调整当前会话权限" hidden>
               <svg class="permission-chip-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 19 6v5.4c0 4.4-2.8 7.6-7 9.1-4.2-1.5-7-4.7-7-9.1V6l7-2.5Z"/><path d="m9 12 2 2 4-4"/></svg>
@@ -338,6 +350,38 @@
           <button id="permissionConfirmEnable" class="sheet-btn danger" type="button" disabled>启用完全权限</button>
         </div>
       </div>
+    </section>
+
+    <!-- Current-session model picker -->
+    <section id="modelSheet" class="sheet model-sheet" role="dialog" aria-modal="true" aria-labelledby="modelSheetTitle" hidden>
+      <div class="sheet-grabber"></div>
+      <div class="sheet-head">
+        <div>
+          <h2 id="modelSheetTitle">切换模型</h2>
+          <p>选择当前会话使用的模型，下一次请求开始生效。</p>
+        </div>
+        <button id="modelSheetCloseBtn" class="sheet-close" type="button" aria-label="关闭模型选择">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div id="modelOptions" class="model-options" role="radiogroup" aria-label="可用模型"></div>
+      <p class="sheet-note">模型列表由电脑端 DSH 提供；运行中的步骤保留开始时的模型。选择会同时更新 DSH 的默认模型与推理等级。</p>
+    </section>
+
+    <!-- Current-model reasoning effort picker -->
+    <section id="effortSheet" class="sheet effort-sheet" role="dialog" aria-modal="true" aria-labelledby="effortSheetTitle" hidden>
+      <div class="sheet-grabber"></div>
+      <div class="sheet-head">
+        <div>
+          <h2 id="effortSheetTitle">推理等级</h2>
+          <p id="effortSheetSubtitle">选择当前模型支持的推理强度。</p>
+        </div>
+        <button id="effortSheetCloseBtn" class="sheet-close" type="button" aria-label="关闭推理等级选择">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div id="effortOptions" class="effort-options" role="radiogroup" aria-label="推理等级"></div>
+      <p class="sheet-note">只影响当前会话；下一次请求开始生效，运行中的步骤保留开始时的设置。可选等级由当前模型的 DSH 适配器提供。</p>
     </section>
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>

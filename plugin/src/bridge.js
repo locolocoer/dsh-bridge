@@ -107,6 +107,58 @@ function cleanHttpUrl(value) {
   }
 }
 
+function cleanModelSelection(value) {
+  if (!value || typeof value !== 'object' || typeof value.provider !== 'string' || !value.provider || typeof value.model !== 'string' || !value.model) return null
+  const selection = { provider: value.provider.slice(0, 200), model: value.model.slice(0, 300) }
+  if (typeof value.reasoningEffort === 'string' && value.reasoningEffort) selection.reasoningEffort = value.reasoningEffort.slice(0, 120)
+  return selection
+}
+
+function publicModelCatalog(raw) {
+  if (!raw || typeof raw !== 'object') return { default: null, groups: [], failures: [] }
+  const text = (value, max) => typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : ''
+  const groups = []
+  for (const group of Array.isArray(raw.groups) ? raw.groups : []) {
+    if (!group || typeof group.id !== 'string' || !group.id) continue
+    const models = []
+    for (const model of Array.isArray(group.models) ? group.models : []) {
+      if (!model || typeof model.id !== 'string' || !model.id) continue
+      const item = { id: model.id.slice(0, 300), name: text(model.name, 240) || model.id.slice(0, 240) }
+      const description = text(model.description, 500)
+      if (description) item.description = description
+      const reasoning = model.reasoning
+      if (reasoning && typeof reasoning === 'object' && Array.isArray(reasoning.efforts)) {
+        const efforts = []
+        for (const effort of reasoning.efforts) {
+          if (!effort || typeof effort.id !== 'string' || !effort.id) continue
+          const entry = { id: effort.id.slice(0, 120), name: text(effort.name, 120) || effort.id.slice(0, 120) }
+          const effortDescription = text(effort.description, 360)
+          if (effortDescription) entry.description = effortDescription
+          efforts.push(entry)
+          if (efforts.length >= 24) break
+        }
+        if (efforts.length) {
+          item.reasoning = { efforts }
+          if (typeof reasoning.defaultEffort === 'string' && efforts.some((effort) => effort.id === reasoning.defaultEffort)) {
+            item.reasoning.defaultEffort = reasoning.defaultEffort.slice(0, 120)
+          }
+        }
+      }
+      models.push(item)
+      if (models.length >= 200) break
+    }
+    if (models.length) groups.push({ id: group.id.slice(0, 160), name: text(group.name, 160) || group.id.slice(0, 160), models })
+    if (groups.length >= 30) break
+  }
+  const failures = []
+  for (const failure of Array.isArray(raw.failures) ? raw.failures : []) {
+    if (!failure || typeof failure.id !== 'string' || !failure.id) continue
+    failures.push({ id: failure.id.slice(0, 160), name: text(failure.name, 160) || failure.id.slice(0, 160), message: text(failure.message, 300) })
+    if (failures.length >= 20) break
+  }
+  return { default: cleanModelSelection(raw.default), groups, failures }
+}
+
 function nowIso() {
   return new Date().toISOString()
 }
@@ -237,6 +289,7 @@ export class Bridge {
     this.attachments = options.attachments || (typeof this.ctx?.get === 'function' ? this.ctx.get('attachments') : null) || this.ctx?.attachments || null
     this.permissionPresets = options.permissionPresets || (typeof this.ctx?.get === 'function' ? this.ctx.get('permissionPresets') : null) || this.ctx?.permissionPresets || null
     this.deepseekAccount = options.deepseekAccount || (typeof this.ctx?.get === 'function' ? this.ctx.get('deepseekAccount') : null) || this.ctx?.deepseekAccount || null
+    this.modelController = options.modelController || (typeof this.ctx?.get === 'function' ? this.ctx.get('modelController') : null) || this.ctx?.modelController || null
     this.maxUploadBytes = Number.isFinite(options.maxUploadBytes) && options.maxUploadBytes > 0 ? options.maxUploadBytes : MAX_UPLOAD_BYTES
     this.maxImageUploadBytes = Number.isFinite(options.maxImageUploadBytes) && options.maxImageUploadBytes > 0 ? options.maxImageUploadBytes : MAX_IMAGE_UPLOAD_BYTES
 
@@ -257,7 +310,7 @@ export class Bridge {
 
     this.packageDir = options.rootDir || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
     this.publicDir = path.join(this.packageDir, 'public')
-    this.version = options.version || '1.2.2'
+    this.version = options.version || '1.2.3'
     this.dshVersion = options.dshVersion || 'unknown'
     this.startedAt = Date.now()
     this.server = null
@@ -945,7 +998,7 @@ export class Bridge {
       sendJson(res, 200, {
         device: { id: device.id, name: device.name, createdAt: device.createdAt },
         server: this.serverInfo(),
-        features: { send: true, cancel: true, createSession: true, liveUpdates: true, olderMessages: true, files: true, uploads: true, attachments: true, permissions: true, approvals: true, quota: true },
+        features: { send: true, cancel: true, createSession: true, liveUpdates: true, olderMessages: true, files: true, uploads: true, attachments: true, permissions: true, approvals: true, quota: true, models: true },
         generatedAt: Date.now(),
       })
       return
@@ -1014,6 +1067,12 @@ export class Bridge {
       return
     }
 
+    if (pathname === '/api/models') {
+      if (method !== 'GET') return sendJson(res, 405, { error: 'method_not_allowed' })
+      await this.handleModelsRead(req, res)
+      return
+    }
+
     const approvalDecisionMatch = /^\/api\/approvals\/([^/]+)\/decision$/.exec(pathname)
     if (approvalDecisionMatch) {
       if (method !== 'POST') return sendJson(res, 405, { error: 'method_not_allowed' })
@@ -1029,6 +1088,7 @@ export class Bridge {
     const uploadsMatch = /^\/api\/sessions\/([^/]+)\/uploads$/.exec(pathname)
     const attachmentMatch = /^\/api\/sessions\/([^/]+)\/attachments\/(image|file)$/.exec(pathname)
     const permissionMatch = /^\/api\/sessions\/([^/]+)\/permission$/.exec(pathname)
+    const modelMatch = /^\/api\/sessions\/([^/]+)\/model$/.exec(pathname)
 
     if (detailMatch || eventsMatch) {
       if (method !== 'GET') return sendJson(res, 405, { error: 'method_not_allowed' })
@@ -1067,6 +1127,14 @@ export class Bridge {
       const sessionId = this.sessionIdFromPath(permissionMatch[1])
       if (!sessionId) return sendJson(res, 400, { error: 'bad_session_id', message: '会话标识不正确' })
       await this.handlePermissionSet(req, res, sessionId)
+      return
+    }
+
+    if (modelMatch) {
+      if (method !== 'POST') return sendJson(res, 405, { error: 'method_not_allowed' })
+      const sessionId = this.sessionIdFromPath(modelMatch[1])
+      if (!sessionId) return sendJson(res, 400, { error: 'bad_session_id', message: '会话标识不正确' })
+      await this.handleModelSet(req, res, sessionId)
       return
     }
 
@@ -1715,6 +1783,87 @@ export class Bridge {
       return (typeof this.ctx?.get === 'function' ? this.ctx.get('deepseekAccount') : null) || this.ctx?.deepseekAccount || null
     } catch {
       return null
+    }
+  }
+
+  modelService() {
+    if (this.modelController) return this.modelController
+    try {
+      return (typeof this.ctx?.get === 'function' ? this.ctx.get('modelController') : null) || this.ctx?.modelController || null
+    } catch {
+      return null
+    }
+  }
+
+  async handleModelsRead(req, res) {
+    const service = this.modelService()
+    if (!service || typeof service.catalog !== 'function') {
+      sendJson(res, 503, { error: 'model_catalog_unavailable', message: '模型目录服务不可用，请重启 DSH 后再试' })
+      return
+    }
+    try {
+      const catalog = await service.catalog()
+      sendJson(res, 200, { catalog: publicModelCatalog(catalog), fetchedAt: Date.now() })
+    } catch (error) {
+      this.respondControllerError(res, error, '读取可用模型失败')
+    }
+  }
+
+  async handleModelSet(req, res, sessionId) {
+    if (typeof this.controller?.selectModel !== 'function') {
+      sendJson(res, 503, { error: 'model_switch_unavailable', message: '当前 DSH 不支持切换模型' })
+      return
+    }
+    let body
+    try {
+      body = await readJsonBody(req, 16 * 1024)
+    } catch (error) {
+      sendJson(res, error.status || 400, { error: error.code || 'bad_request', message: errorText(error) })
+      return
+    }
+    const provider = typeof body?.provider === 'string' ? body.provider.trim() : ''
+    const model = typeof body?.model === 'string' ? body.model.trim() : ''
+    let effort = body?.reasoningEffort === null ? undefined : body?.reasoningEffort
+    if (!provider || !model || provider.length > 200 || model.length > 300) {
+      sendJson(res, 400, { error: 'bad_model_selection', message: '请选择提供方和模型' })
+      return
+    }
+    if (effort !== undefined && (typeof effort !== 'string' || !effort.trim() || effort.length > 120)) {
+      sendJson(res, 400, { error: 'bad_reasoning_effort', message: '推理等级不正确' })
+      return
+    }
+    if (effort !== undefined) effort = effort.trim()
+    const service = this.modelService()
+    if (!service || typeof service.catalog !== 'function') {
+      sendJson(res, 503, { error: 'model_catalog_unavailable', message: '模型目录服务不可用，请重启 DSH 后再试' })
+      return
+    }
+    let catalog
+    try {
+      catalog = publicModelCatalog(await service.catalog())
+    } catch (error) {
+      this.respondControllerError(res, error, '读取可用模型失败')
+      return
+    }
+    const group = catalog.groups.find((item) => item.id === provider)
+    const info = group && group.models.find((item) => item.id === model)
+    if (!info) {
+      sendJson(res, 400, { error: 'model_not_available', message: 'DSH 当前没有这个模型，刷新模型列表后再试' })
+      return
+    }
+    if (effort !== undefined && !(info.reasoning && info.reasoning.efforts.some((item) => item.id === effort))) {
+      sendJson(res, 400, { error: 'reasoning_effort_unavailable', message: '这个模型不支持所选的推理等级' })
+      return
+    }
+    const request = { sessionId, provider, model }
+    if (effort !== undefined) request.reasoningEffort = effort
+    try {
+      const value = await this.controller.selectModel(request)
+      const selected = cleanModelSelection(value && value.selected) || cleanModelSelection(request)
+      sendJson(res, 200, { ok: true, sessionId, selected })
+      this.notifyChanged(sessionId, 'model')
+    } catch (error) {
+      this.respondControllerError(res, error, '切换模型失败')
     }
   }
 

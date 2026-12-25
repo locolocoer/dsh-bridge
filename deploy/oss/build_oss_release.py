@@ -40,6 +40,9 @@ SCREENSHOTS = [
     ("21-approval-request.png", "手机权限审批"),
     ("22-composer-controls.png", "权限选项与排队发送同一行"),
     ("23-quota-settings.png", "设置里的账号额度"),
+    ("24-composer-model-row.png", "输入框上方的模型与推理胶囊"),
+    ("25-model-picker.png", "切换模型面板"),
+    ("26-reasoning-picker.png", "推理等级面板"),
 ]
 
 

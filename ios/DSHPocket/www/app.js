@@ -211,6 +211,7 @@
     permissions: { sessionId: null, catalog: null, current: '', loading: false, error: null, pendingPreset: null, busy: false },
     approvals: [], approvalsAt: 0, approvalsFetchPromise: null, approvalBusy: false,
     quota: { data: null, loading: false, error: null, loadedAt: 0, fetchPromise: null },
+    models: { data: null, loading: false, error: null, fetchPromise: null, busy: false, selectError: null, pending: null },
     booted: false,
     toastTimer: null,
   }
@@ -234,6 +235,8 @@
       'settingsOnline', 'settingsUrl', 'settingsBridgeVersion', 'settingsDshVersion', 'settingsDeviceId',
       'quotaCard', 'quotaAccountName', 'quotaAccountMeta', 'quotaRefreshBtn', 'quotaBalance', 'quotaBonus',
       'quotaNote', 'quotaActions', 'quotaUsageLink', 'quotaTopUpLink',
+      'composerModelRow', 'modelChip', 'modelChipText', 'effortChip', 'effortChipText',
+      'modelSheet', 'modelSheetCloseBtn', 'modelOptions', 'effortSheet', 'effortSheetCloseBtn', 'effortSheetSubtitle', 'effortOptions',
       'disconnectBtn', 'themeControl', 'permissionSheet', 'permissionSheetCloseBtn', 'permissionOptions', 'permissionSheetNote',
       'permissionConfirm', 'permissionConfirmTitle', 'permissionConfirmText', 'permissionAck', 'permissionConfirmCancel',
       'permissionConfirmEnable',
@@ -513,6 +516,7 @@
             renderApprovals()
             if (supportsPermissions()) refreshApprovals()
             renderQuota()
+            renderModelControls()
             if (state.ui.sheet === 'settings' && supportsQuota()) refreshQuota()
           } else if (eventName === 'changed' && data) {
             onServerChanged(data)
@@ -1012,9 +1016,13 @@
     elements.newSheet.hidden = name !== 'new'
     elements.settingsSheet.hidden = name !== 'settings'
     elements.permissionSheet.hidden = name !== 'permission'
+    elements.modelSheet.hidden = name !== 'model'
+    elements.effortSheet.hidden = name !== 'effort'
     if (name === 'new') prepareNewSheet()
     if (name === 'settings') prepareSettingsSheet()
     if (name === 'permission') preparePermissionSheet()
+    if (name === 'model') prepareModelSheet()
+    if (name === 'effort') prepareEffortSheet()
   }
 
   function closeSheet(clearState) {
@@ -1024,7 +1032,11 @@
     elements.newSheet.hidden = true
     elements.settingsSheet.hidden = true
     elements.permissionSheet.hidden = true
+    elements.modelSheet.hidden = true
+    elements.effortSheet.hidden = true
     state.permissions.pendingPreset = null
+    state.models.selectError = null
+    state.models.pending = null
     if (clearState) state.ui.newBusy = false
   }
 
@@ -1064,6 +1076,268 @@
       : '会话会在 DSH 的默认工作目录中创建。'
     elements.newCreateBtn.disabled = state.ui.newBusy
     elements.newCreateBtn.textContent = state.ui.newBusy ? '正在创建…' : '创建并开始'
+  }
+
+  /* ---------------- model & reasoning selection ---------------- */
+
+  function supportsModels() {
+    return Boolean(state.config && bridgeSupports(1, 2, 3))
+  }
+
+  function selectedModelForChat() {
+    var detail = state.chat.detail
+    var session = detail && detail.session
+    var projected = session && session.modelSelection
+    var candidate = projected && (projected.next || projected.lastUsed)
+    if (!candidate) {
+      var cached = cachedSession(state.chat.id)
+      var cachedSelection = cached && cached.modelSelection
+      if (cachedSelection) candidate = cachedSelection.next || cachedSelection.lastUsed
+    }
+    var catalog = state.models.data
+    if (!candidate && catalog && catalog.default) candidate = catalog.default
+    var group = null
+    var model = null
+    if (candidate && catalog && Array.isArray(catalog.groups)) {
+      catalog.groups.some(function (item) {
+        if (!item || item.id !== candidate.provider || !Array.isArray(item.models)) return false
+        var found = item.models.find(function (entry) { return entry && entry.id === candidate.model })
+        if (found) { group = item; model = found; return true }
+        return false
+      })
+    }
+    var reasoning = model && model.reasoning && Array.isArray(model.reasoning.efforts) ? model.reasoning : null
+    var efforts = reasoning ? reasoning.efforts : []
+    var effortId = candidate && candidate.reasoningEffort ? candidate.reasoningEffort : (reasoning && reasoning.defaultEffort ? reasoning.defaultEffort : '')
+    var effort = efforts.find(function (entry) { return entry && entry.id === effortId })
+    return {
+      selection: candidate || null,
+      group: group,
+      model: model,
+      routable: Boolean(model),
+      reasoning: reasoning,
+      efforts: efforts,
+      effortId: effortId,
+      effortName: effort ? (effort.name || effort.id) : (effortId || '默认'),
+    }
+  }
+
+  function renderModelControls() {
+    if (!elements.composerModelRow) return
+    var supported = supportsModels() && Boolean(state.chat.id)
+    elements.composerModelRow.hidden = !supported
+    elements.modelChip.hidden = !supported
+    if (!supported) {
+      elements.effortChip.hidden = true
+      return
+    }
+    var m = state.models
+    var info = selectedModelForChat()
+    var showEffort = info.routable && Boolean(info.model) && Boolean(info.model.reasoning) && info.efforts.length > 0
+    elements.modelChipText.textContent = info.routable ? info.model.name : '选择模型'
+    elements.modelChip.setAttribute('aria-label', info.routable ? '当前模型：' + info.model.name + '，点按切换' : '选择当前会话的模型')
+    elements.modelChip.disabled = Boolean(m.busy)
+    elements.effortChip.hidden = !showEffort
+    if (showEffort) {
+      elements.effortChipText.textContent = '推理 · ' + (info.effortId ? info.effortName : '默认')
+      elements.effortChip.setAttribute('aria-label', '当前推理等级：' + (info.effortId ? info.effortName : '默认') + '，点按切换')
+      elements.effortChip.disabled = Boolean(m.busy)
+    }
+    if (!m.data && !m.loading && !m.error && !m.fetchPromise && !m.busy) loadModelCatalog()
+  }
+
+  function loadModelCatalog() {
+    var m = state.models
+    if (!supportsModels()) {
+      m.loading = false
+      renderModelControls()
+      if (state.ui.sheet === 'model') renderModelSheet()
+      return Promise.resolve()
+    }
+    if (m.fetchPromise) return m.fetchPromise
+    m.loading = true
+    m.error = null
+    renderModelControls()
+    if (state.ui.sheet === 'model') renderModelSheet()
+    var promise = apiFetch('/api/models', { timeout: 40000 }).then(function (result) {
+      m.loading = false
+      m.data = result && result.catalog && Array.isArray(result.catalog.groups) ? result.catalog : { default: null, groups: [], failures: [] }
+      m.error = null
+      renderModelControls()
+      if (state.ui.sheet === 'model') renderModelSheet()
+      if (state.ui.sheet === 'effort') renderEffortSheet()
+    }).catch(function (error) {
+      m.loading = false
+      if (!error || error.code !== 'UNAUTHORIZED') m.error = error
+      renderModelControls()
+      if (state.ui.sheet === 'model') renderModelSheet()
+    })
+    m.fetchPromise = promise
+    promise.finally(function () {
+      if (m.fetchPromise === promise) m.fetchPromise = null
+    })
+    return promise
+  }
+
+  function modelOptionHtml(active) {
+    return '<span class="model-option-mark" aria-hidden="true">' + (active ? '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>' : '') + '</span>'
+  }
+
+  function renderModelSheet() {
+    if (!elements.modelOptions) return
+    var m = state.models
+    var info = selectedModelForChat()
+    var html = ''
+    if (m.selectError) html += '<p class="model-error" role="alert">' + esc(errorMessage(m.selectError)) + '</p>'
+    if (m.loading && !m.data) {
+      elements.modelOptions.innerHTML = html + '<p class="model-loading">正在读取模型列表…</p>'
+      return
+    }
+    if (m.error && !m.data) {
+      elements.modelOptions.innerHTML = html + '<p class="model-error" role="alert">' + esc(errorMessage(m.error)) + '</p><div class="model-retry-wrap"><button type="button" class="empty-action" data-model-action="retry">再试一次</button></div>'
+      return
+    }
+    if (!m.data) {
+      elements.modelOptions.innerHTML = html + '<p class="model-loading">正在读取模型列表…</p>'
+      return
+    }
+    var groups = Array.isArray(m.data.groups) ? m.data.groups : []
+    if (!groups.length) {
+      html += '<p class="model-loading">DSH 当前没有可用的模型。</p>'
+    } else {
+      groups.forEach(function (group) {
+        if (!group || !Array.isArray(group.models) || !group.models.length) return
+        html += '<div class="model-group" role="group" aria-label="' + esc(group.name) + '"><div class="model-group-name">' + esc(group.name) + '</div>'
+        group.models.forEach(function (model) {
+          var active = Boolean(info.selection && info.selection.provider === group.id && info.selection.model === model.id)
+          html += '<button type="button" class="model-option' + (active ? ' is-active' : '') + '" role="radio" aria-checked="' + (active ? 'true' : 'false') + '" data-model-provider="' + esc(group.id) + '" data-model-id="' + esc(model.id) + '"' + (m.busy ? ' disabled' : '') + '>'
+          html += modelOptionHtml(active)
+          html += '<span class="model-option-copy"><strong>' + esc(model.name) + '</strong>' + (model.description ? '<span>' + esc(model.description) + '</span>' : '') + '</span>'
+          html += '</button>'
+        })
+        html += '</div>'
+      })
+    }
+    if (Array.isArray(m.data.failures) && m.data.failures.length) {
+      html += '<p class="model-failure">部分提供方暂时不可用：' + esc(m.data.failures.map(function (item) { return item.name || item.id }).join('、')) + '</p>'
+    }
+    elements.modelOptions.innerHTML = html
+  }
+
+  function renderEffortSheet() {
+    if (!elements.effortOptions) return
+    var m = state.models
+    var info = selectedModelForChat()
+    elements.effortSheetSubtitle.textContent = info.routable ? '当前模型：' + info.model.name + ' · 选择推理强度。' : '请先选择模型。'
+    var html = ''
+    if (m.selectError) html += '<p class="model-error" role="alert">' + esc(errorMessage(m.selectError)) + '</p>'
+    if (!info.routable || !info.efforts.length) {
+      elements.effortOptions.innerHTML = html + '<p class="model-loading">当前模型没有提供可选的推理等级。</p>'
+      return
+    }
+    info.efforts.forEach(function (effort) {
+      var active = effort.id === info.effortId
+      html += '<button type="button" class="effort-option' + (active ? ' is-active' : '') + '" role="radio" aria-checked="' + (active ? 'true' : 'false') + '" data-effort-id="' + esc(effort.id) + '"' + (m.busy ? ' disabled' : '') + '>'
+      html += modelOptionHtml(active)
+      html += '<span class="effort-option-copy"><strong>' + esc(effort.name || effort.id) + '</strong>' + (effort.description ? '<span>' + esc(effort.description) + '</span>' : '') + '</span>'
+      html += '</button>'
+    })
+    elements.effortOptions.innerHTML = html
+  }
+
+  function prepareModelSheet() {
+    state.models.selectError = null
+    state.models.pending = null
+    renderModelSheet()
+    loadModelCatalog()
+  }
+
+  function prepareEffortSheet() {
+    state.models.selectError = null
+    renderEffortSheet()
+  }
+
+  function openModelSheet() {
+    if (!state.config || !state.chat.id) return
+    if (!supportsModels()) {
+      showToast('电脑端 DSH 需要重启并更新到 v1.2.3 后才能切换模型。')
+      return
+    }
+    openSheet('model')
+  }
+
+  function openEffortSheet() {
+    if (!state.config || !state.chat.id) return
+    if (!supportsModels()) {
+      showToast('电脑端 DSH 需要重启并更新到 v1.2.3 后才能切换推理等级。')
+      return
+    }
+    var info = selectedModelForChat()
+    if (!info.routable || !info.efforts.length) {
+      showToast('当前模型没有可选的推理等级。')
+      return
+    }
+    openSheet('effort')
+  }
+
+  function chooseModel(provider, model) {
+    if (state.models.busy || !provider || !model || !state.config || !state.chat.id) return
+    setModelSelection(provider, model, undefined)
+  }
+
+  function chooseEffort(effortId) {
+    if (state.models.busy || !effortId || !state.config || !state.chat.id) return
+    var info = selectedModelForChat()
+    if (!info.routable || !info.selection) return
+    if (info.effortId === effortId) {
+      closeSheet()
+      return
+    }
+    setModelSelection(info.selection.provider, info.selection.model, effortId)
+  }
+
+  function setModelSelection(provider, model, effortId) {
+    var m = state.models
+    if (m.busy || !state.config || !state.chat.id) return
+    var sid = state.chat.id
+    m.busy = true
+    m.selectError = null
+    m.pending = { provider: provider, model: model, reasoningEffort: effortId }
+    renderModelControls()
+    if (state.ui.sheet === 'model') renderModelSheet()
+    if (state.ui.sheet === 'effort') renderEffortSheet()
+    var body = { provider: provider, model: model }
+    if (typeof effortId === 'string' && effortId) body.reasoningEffort = effortId
+    apiFetch('/api/sessions/' + encodeURIComponent(sid) + '/model', { method: 'POST', body: body, timeout: 40000 }).then(function (result) {
+      m.busy = false
+      m.pending = null
+      m.selectError = null
+      var selected = result && result.selected ? result.selected : { provider: provider, model: model }
+      if (typeof effortId === 'string' && effortId) selected.reasoningEffort = effortId
+      if (state.chat.id === sid && state.chat.detail && state.chat.detail.session) {
+        var previous = state.chat.detail.session.modelSelection || { lastUsed: null, next: null }
+        state.chat.detail.session.modelSelection = { lastUsed: previous.lastUsed || null, next: selected }
+      }
+      var cached = cachedSession(sid)
+      if (cached) {
+        var cachedPrevious = cached.modelSelection || { lastUsed: null, next: null }
+        cached.modelSelection = { lastUsed: cachedPrevious.lastUsed || null, next: selected }
+      }
+      if (state.ui.sheet === 'model' || state.ui.sheet === 'effort') closeSheet()
+      renderModelControls()
+      renderChatHeader()
+      var info = selectedModelForChat()
+      showToast(effortId ? '推理等级已切换为 ' + info.effortName : '已切换到 ' + (info.model ? info.model.name : model))
+      refreshSessions({ silent: true })
+      if (state.chat.id === sid) loadChat(sid, { silent: true })
+    }).catch(function (error) {
+      m.busy = false
+      m.pending = null
+      if (!error || error.code !== 'UNAUTHORIZED') m.selectError = error
+      renderModelControls()
+      if (state.ui.sheet === 'model') renderModelSheet()
+      if (state.ui.sheet === 'effort') renderEffortSheet()
+    })
   }
 
   /* ---------------- account quota ---------------- */
@@ -1126,7 +1400,7 @@
     if (!supported) {
       elements.quotaAccountName.textContent = '额度'
       elements.quotaAccountMeta.textContent = '需要重启并更新 DSH'
-      elements.quotaNote.textContent = '电脑端 DSH 需要完全退出并重新打开到 v1.2.2 后才能读取账号额度。'
+      elements.quotaNote.textContent = '电脑端 DSH 需要完全退出并重新打开到 v1.2.3 后才能读取账号额度。'
       return
     }
     if (!q.data) {
@@ -1206,7 +1480,7 @@
     elements.settingsServerName.textContent = (config.server && config.server.name) || '我的电脑'
     elements.settingsDeviceName.textContent = '此手机 · ' + ((config.device && config.device.name) || '已配对')
     elements.settingsUrl.textContent = config.baseUrl.replace(/^https?:\/\//, '')
-    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.2.2')
+    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.2.3')
     elements.settingsDshVersion.textContent = 'v' + ((config.server && config.server.dshVersion) || '—')
     elements.settingsDeviceId.textContent = (config.device && config.device.name) || '已配对'
     updateThemeControl()
@@ -1660,10 +1934,18 @@
     state.quota.error = null
     state.quota.loadedAt = 0
     state.quota.fetchPromise = null
+    state.models.data = null
+    state.models.loading = false
+    state.models.error = null
+    state.models.fetchPromise = null
+    state.models.busy = false
+    state.models.selectError = null
+    state.models.pending = null
     if (elements.permissionAck) elements.permissionAck.checked = false
     renderApprovals()
     renderPermissionChip()
     renderQuota()
+    renderModelControls()
   }
 
   function renderChatHeader() {
@@ -1682,6 +1964,7 @@
     elements.chatSub.classList.toggle('is-running', running)
     elements.stopBtn.hidden = !running
     renderPermissionChip()
+    renderModelControls()
   }
 
   function skeletonMessages() {
@@ -2861,6 +3144,23 @@
     elements.sheetBackdrop.addEventListener('click', function () { closeSheet() })
     elements.permissionChip.addEventListener('click', openPermissionSheet)
     elements.quotaRefreshBtn.addEventListener('click', function () { refreshQuota() })
+    elements.modelChip.addEventListener('click', openModelSheet)
+    elements.effortChip.addEventListener('click', openEffortSheet)
+    elements.modelSheetCloseBtn.addEventListener('click', function () { closeSheet() })
+    elements.effortSheetCloseBtn.addEventListener('click', function () { closeSheet() })
+    elements.modelOptions.addEventListener('click', function (event) {
+      var option = event.target.closest('[data-model-provider]')
+      if (option) {
+        chooseModel(option.dataset.modelProvider, option.dataset.modelId)
+        return
+      }
+      var retry = event.target.closest('[data-model-action="retry"]')
+      if (retry) loadModelCatalog()
+    })
+    elements.effortOptions.addEventListener('click', function (event) {
+      var option = event.target.closest('[data-effort-id]')
+      if (option) chooseEffort(option.dataset.effortId)
+    })
     elements.permissionSheetCloseBtn.addEventListener('click', function () { closeSheet() })
     elements.permissionOptions.addEventListener('click', function (event) {
       var option = event.target.closest('[data-permission-preset]')
