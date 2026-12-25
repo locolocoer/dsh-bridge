@@ -10,7 +10,6 @@ plugin/node_modules/
 node_modules/
 screenshots/99-*.png
 tools/probe-live.out.txt
-dist/*.ipa
 dist/*.zip
 ios/DSHPocket.xcodeproj/
 ios/build/
