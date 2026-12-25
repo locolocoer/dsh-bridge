@@ -113,7 +113,7 @@ public class MainActivity extends Activity {
         settings.setAllowContentAccess(false);
         settings.setAllowFileAccessFromFileURLs(true);
         settings.setAllowUniversalAccessFromFileURLs(true);
-        settings.setUserAgentString(settings.getUserAgentString() + " DSHPocketAndroid/1.1.5");
+        settings.setUserAgentString(settings.getUserAgentString() + " DSHPocketAndroid/1.1.6");
 
         target.addJavascriptInterface(new Bridge(), BRIDGE_NAME);
         target.setWebViewClient(new AppWebViewClient());

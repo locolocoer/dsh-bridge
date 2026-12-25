@@ -73,7 +73,7 @@ try {
     controller: fakeController,
     config: { port, adminPort, stateDir: path.join(tmp, 'state'), serverName: 'File UI PC', host: '127.0.0.1' },
     rootDir: path.join(root, 'plugin'),
-    version: '1.1.5-test',
+    version: '1.1.6-test',
     dshVersion: '0.3.0-test',
   })
   await bridge.start()

@@ -1040,7 +1040,7 @@
     elements.settingsServerName.textContent = (config.server && config.server.name) || '我的电脑'
     elements.settingsDeviceName.textContent = '此手机 · ' + ((config.device && config.device.name) || '已配对')
     elements.settingsUrl.textContent = config.baseUrl.replace(/^https?:\/\//, '')
-    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.1.5')
+    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.1.6')
     elements.settingsDshVersion.textContent = 'v' + ((config.server && config.server.dshVersion) || '—')
     elements.settingsDeviceId.textContent = (config.device && config.device.name) || '已配对'
     updateThemeControl()
@@ -1833,15 +1833,19 @@
     }
     xhr.onload = function () {
       if (draft.xhr !== xhr) return
-      finish()
       var data = null
       try { data = JSON.parse(xhr.responseText || '{}') } catch (error) {}
       if (xhr.status === 401) {
+        finish()
         handleUnauthorized()
         return
       }
-      if (!state.config || state.chat.id !== chatId || !draftExists(draft)) return
+      if (!state.config || state.chat.id !== chatId || !draftExists(draft)) {
+        finish()
+        return
+      }
       if (xhr.status >= 200 && xhr.status < 300 && data && data.receiptId) {
+        finish()
         draft.status = 'ready'
         draft.progress = 100
         draft.receiptId = data.receiptId
@@ -1852,7 +1856,8 @@
         updateComposer()
         return
       }
-      fail((data && data.message) || ('上传失败（' + xhr.status + '）'))
+      if (xhr.status === 404) fail('电脑端 DSH 仍在运行旧版，上传接口尚未加载。请完全退出并重新启动 DSH 后再试。')
+      else fail((data && data.message) || ('上传失败（' + xhr.status + '）'))
     }
     xhr.onerror = function () { fail('附件上传失败，请检查网络后重试。') }
     xhr.ontimeout = function () { fail('附件上传超时，请点按重试。') }

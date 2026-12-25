@@ -29,6 +29,7 @@ async function collect(iterable) {
 const fileUploads = {
   async uploadStream({ sessionId: sid, data, name }) {
     const buffer = await collect(data)
+    if (String(name || '').includes('reject')) throw Object.assign(new Error('File was rejected by test DSH.'), { code: 'session/attachment-invalid' })
     const receiptId = 'receipt-ui-file-' + (++receiptCounter)
     const file = { attachmentId: digest(buffer), name: name || 'file.txt', bytes: buffer.length }
     staged.set(receiptId, { sessionId: sid, type: 'file', attachment: file, buffer })
@@ -122,7 +123,7 @@ try {
     attachments,
     config: { port, adminPort, stateDir: path.join(tmp, 'state'), serverName: 'Upload UI PC', host: '127.0.0.1' },
     rootDir: path.join(root, 'plugin'),
-    version: '1.1.5-test',
+    version: '1.1.6-test',
     dshVersion: '0.3.0-test',
   })
   await bridge.start()
@@ -142,6 +143,15 @@ try {
   const attachInfo = await page.evaluate("(() => { const button = document.getElementById('attachBtn'); const rect = button.getBoundingClientRect(); return { w: Math.round(rect.width), h: Math.round(rect.height), label: button.getAttribute('aria-label'), disabled: button.disabled } })()")
   check(attachInfo.w >= 44 && attachInfo.h >= 44 && attachInfo.label && attachInfo.label.includes('添加'), 'composer attach button is 44×44 with an accessible name')
 
+  // A rejected upload must leave "上传中… 99%" immediately, show a retry state and keep sending disabled.
+  await attachFiles([{ name: 'reject.txt', type: 'text/plain', buffer: Buffer.from('reject me', 'utf8') }])
+  await page.waitFor("document.querySelector('.composer-attachment.is-error') !== null", { timeout: 12000 })
+  const errorState = await page.evaluate("(() => { const item = document.querySelector('.composer-attachment.is-error'); return { text: item ? item.innerText : '', sendDisabled: document.getElementById('sendBtn').disabled } })()")
+  check(errorState.text.includes('上传失败') && errorState.text.includes('点按重试') && errorState.sendDisabled, 'failed upload exits uploading state, shows a retry affordance and blocks sending')
+  await page.click('.composer-attachment [data-draft-remove]')
+  await page.waitFor("document.querySelectorAll('.composer-attachment').length === 0", { timeout: 5000 })
+  page.consoleErrors = page.consoleErrors.filter((line) => !line.includes('uploads?name=reject.txt'))
+
   await page.fill('#composerInput', '看看这些附件')
   await attachFiles([
     { name: '手机笔记.txt', type: 'text/plain', buffer: fileBuffer },
@@ -154,6 +164,7 @@ try {
   check(draftInfo.previews === 1, 'selected image has a local thumbnail in the composer')
   check(draftInfo.removeW >= 44 && draftInfo.removeH >= 44 && draftInfo.removeLabel.includes('移除'), 'attachment remove button is 44×44 and labelled')
   check(draftInfo.sendDisabled === false, 'send becomes enabled when an attachment is ready')
+  await page.waitFor("!document.querySelector('#toast').classList.contains('is-visible')", { timeout: 8000 })
   await sleep(200)
   await page.screenshot(path.join(screenshots, '16-composer-attachments.png'))
   console.log('screenshot 16-composer-attachments.png')
