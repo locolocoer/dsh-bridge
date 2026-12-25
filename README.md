@@ -188,6 +188,8 @@ node tools/ios-bridge-flow.mjs
 
 **已验证**：[run 51703933377](https://github.com/locolocoer/dsh-bridge/actions/runs/51703933377) 在 Xcode 16.4 上 `BUILD SUCCEEDED`；日志确认 `DSHPocket: Mach-O 64-bit executable arm64`、`code object is not signed at all`。下载的 artifact 经 `tools/verify-ios-ipa.py` 检查通过：Bundle `cn.dsh.pocket` 1.0.0 (1)、MinimumOSVersion 15.0、`dshpocket` URL scheme、ATS/本地网络描述键、`www` 7 个资源、无 `_CodeSignature` / provisioning。
 
+`ios-v1.0.0` 标签的 [Release 构建 run 51704507339](https://github.com/locolocoer/dsh-bridge/actions/runs/51704507339) 同样成功并自动创建了 GitHub Release。官方 Release IPA：**402,587 字节，SHA-256 `0C4D824D6399F9157172D1B3A26B18325BAD1F5663D4553865F5E60911B3C9C7`**；仓库内 `dist/` 与本地交付包使用同一文件。
+
 本地校验 IPA：
 
 ```powershell
