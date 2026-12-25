@@ -207,6 +207,7 @@ try {
   check(sameControlsRow && controlsOrdered && controlsInside, 'permission chip, queue-send toggle and hint sit on one line without wrapping or overflow')
   check(controls.hintText === '回复运行中' && controls.hint.r - controls.hint.l >= 40, 'queue hint text is concise and still visible')
   await waitToastGone()
+  await sleep(350)
   await page.screenshot(path.join(screenshots, '22-composer-controls.png'))
   console.log('screenshot 22-composer-controls.png')
 

@@ -89,6 +89,24 @@ async function* limitedUploadChunks(req, maxBytes) {
   }
 }
 
+function cleanQuotaWallets(value) {
+  if (!Array.isArray(value)) return []
+  return value
+    .filter((wallet) => wallet && typeof wallet === 'object' && typeof wallet.currency === 'string' && typeof wallet.balance === 'string')
+    .slice(0, 12)
+    .map((wallet) => ({ currency: wallet.currency.slice(0, 8), balance: wallet.balance.slice(0, 80) }))
+}
+
+function cleanHttpUrl(value) {
+  if (typeof value !== 'string' || !value || value.length > 2048) return ''
+  try {
+    const parsed = new URL(value)
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : ''
+  } catch {
+    return ''
+  }
+}
+
 function nowIso() {
   return new Date().toISOString()
 }
@@ -218,6 +236,7 @@ export class Bridge {
     this.fileUploads = options.fileUploads || (typeof this.ctx?.get === 'function' ? this.ctx.get('fileUploads') : null) || this.ctx?.fileUploads || null
     this.attachments = options.attachments || (typeof this.ctx?.get === 'function' ? this.ctx.get('attachments') : null) || this.ctx?.attachments || null
     this.permissionPresets = options.permissionPresets || (typeof this.ctx?.get === 'function' ? this.ctx.get('permissionPresets') : null) || this.ctx?.permissionPresets || null
+    this.deepseekAccount = options.deepseekAccount || (typeof this.ctx?.get === 'function' ? this.ctx.get('deepseekAccount') : null) || this.ctx?.deepseekAccount || null
     this.maxUploadBytes = Number.isFinite(options.maxUploadBytes) && options.maxUploadBytes > 0 ? options.maxUploadBytes : MAX_UPLOAD_BYTES
     this.maxImageUploadBytes = Number.isFinite(options.maxImageUploadBytes) && options.maxImageUploadBytes > 0 ? options.maxImageUploadBytes : MAX_IMAGE_UPLOAD_BYTES
 
@@ -238,7 +257,7 @@ export class Bridge {
 
     this.packageDir = options.rootDir || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
     this.publicDir = path.join(this.packageDir, 'public')
-    this.version = options.version || '1.2.1'
+    this.version = options.version || '1.2.2'
     this.dshVersion = options.dshVersion || 'unknown'
     this.startedAt = Date.now()
     this.server = null
@@ -926,7 +945,7 @@ export class Bridge {
       sendJson(res, 200, {
         device: { id: device.id, name: device.name, createdAt: device.createdAt },
         server: this.serverInfo(),
-        features: { send: true, cancel: true, createSession: true, liveUpdates: true, olderMessages: true, files: true, uploads: true, attachments: true, permissions: true, approvals: true },
+        features: { send: true, cancel: true, createSession: true, liveUpdates: true, olderMessages: true, files: true, uploads: true, attachments: true, permissions: true, approvals: true, quota: true },
         generatedAt: Date.now(),
       })
       return
@@ -986,6 +1005,12 @@ export class Bridge {
     if (pathname === '/api/approvals') {
       if (method !== 'GET') return sendJson(res, 405, { error: 'method_not_allowed' })
       sendJson(res, 200, { approvals: this.publicApprovals(), generatedAt: Date.now() })
+      return
+    }
+
+    if (pathname === '/api/account/quota') {
+      if (method !== 'GET') return sendJson(res, 405, { error: 'method_not_allowed' })
+      await this.handleQuotaRead(req, res)
       return
     }
 
@@ -1682,6 +1707,85 @@ export class Bridge {
         this.broadcastApprovals()
       }
     }
+  }
+
+  accountService() {
+    if (this.deepseekAccount) return this.deepseekAccount
+    try {
+      return (typeof this.ctx?.get === 'function' ? this.ctx.get('deepseekAccount') : null) || this.ctx?.deepseekAccount || null
+    } catch {
+      return null
+    }
+  }
+
+  async handleQuotaRead(req, res) {
+    const service = this.accountService()
+    if (!service || typeof service.getState !== 'function' || typeof service.getBalance !== 'function') {
+      sendJson(res, 503, { error: 'account_unavailable', message: '账号服务不可用，请重启 DSH 后再试' })
+      return
+    }
+    let accountState
+    try {
+      accountState = await service.getState()
+    } catch (error) {
+      this.respondControllerError(res, error, '读取账号状态失败，请稍后重试')
+      return
+    }
+    let signedIn = Boolean(accountState && accountState.status === 'credential-stored')
+    const usageUrl = cleanHttpUrl(accountState?.links?.usageUrl)
+    const topUpUrl = cleanHttpUrl(accountState?.links?.topUpUrl)
+    const result = {
+      signedIn,
+      balanceStatus: signedIn ? 'failed' : 'signed_out',
+      purchased: [],
+      bonus: [],
+      profile: null,
+      links: usageUrl || topUpUrl ? { usageUrl, topUpUrl } : null,
+      fetchedAt: Date.now(),
+    }
+    if (!signedIn) {
+      sendJson(res, 200, result)
+      return
+    }
+    const client = {
+      version: this.dshVersion && this.dshVersion !== 'unknown' ? String(this.dshVersion) : this.version,
+      locale: 'zh-CN',
+      timezoneOffsetSeconds: -new Date().getTimezoneOffset() * 60,
+    }
+    const [balanceResult, profileResult] = await Promise.allSettled([
+      service.getBalance(client),
+      typeof service.getProfile === 'function' ? service.getProfile(client) : Promise.resolve(null),
+    ])
+    if (profileResult.status === 'fulfilled') {
+      const profile = profileResult.value
+      if (profile && profile.status === 'ready' && profile.value && typeof profile.value === 'object') {
+        const safeProfile = {}
+        if (typeof profile.value.name === 'string' && profile.value.name.trim()) safeProfile.name = profile.value.name.trim().slice(0, 160)
+        if (typeof profile.value.contact === 'string' && profile.value.contact.trim()) safeProfile.contact = profile.value.contact.trim().slice(0, 160)
+        if (Object.keys(safeProfile).length) result.profile = safeProfile
+      }
+    }
+    if (balanceResult.status === 'fulfilled' && balanceResult.value === null) {
+      result.signedIn = false
+      result.balanceStatus = 'signed_out'
+      result.profile = null
+    } else if (balanceResult.status === 'fulfilled' && balanceResult.value && balanceResult.value.status === 'ready') {
+      result.balanceStatus = 'ready'
+      result.purchased = cleanQuotaWallets(balanceResult.value.value)
+      result.bonus = cleanQuotaWallets(balanceResult.value.bonusWallets)
+    } else {
+      result.balanceStatus = 'failed'
+      try {
+        const latest = await service.getState()
+        if (!latest || latest.status !== 'credential-stored') {
+          result.signedIn = false
+          result.balanceStatus = 'signed_out'
+          result.profile = null
+        }
+      } catch {}
+    }
+    result.fetchedAt = Date.now()
+    sendJson(res, 200, result)
   }
 
   async handleMessageSend(req, res, sessionId) {

@@ -210,6 +210,7 @@
     file: { open: false, ref: null, trigger: null, requestId: 0, loading: false, error: null, blob: null, blobUrl: '', text: '', downloadBusy: false },
     permissions: { sessionId: null, catalog: null, current: '', loading: false, error: null, pendingPreset: null, busy: false },
     approvals: [], approvalsAt: 0, approvalsFetchPromise: null, approvalBusy: false,
+    quota: { data: null, loading: false, error: null, loadedAt: 0, fetchPromise: null },
     booted: false,
     toastTimer: null,
   }
@@ -231,6 +232,8 @@
       'sheetBackdrop', 'newSheet', 'newSheetCloseBtn', 'newProjectList', 'newProjectNote', 'newCancelBtn',
       'newCreateBtn', 'settingsSheet', 'settingsCloseBtn', 'settingsServerName', 'settingsDeviceName',
       'settingsOnline', 'settingsUrl', 'settingsBridgeVersion', 'settingsDshVersion', 'settingsDeviceId',
+      'quotaCard', 'quotaAccountName', 'quotaAccountMeta', 'quotaRefreshBtn', 'quotaBalance', 'quotaBonus',
+      'quotaNote', 'quotaActions', 'quotaUsageLink', 'quotaTopUpLink',
       'disconnectBtn', 'themeControl', 'permissionSheet', 'permissionSheetCloseBtn', 'permissionOptions', 'permissionSheetNote',
       'permissionConfirm', 'permissionConfirmTitle', 'permissionConfirmText', 'permissionAck', 'permissionConfirmCancel',
       'permissionConfirmEnable',
@@ -509,6 +512,8 @@
             if (state.route.name === 'chat') renderPermissionChip()
             renderApprovals()
             if (supportsPermissions()) refreshApprovals()
+            renderQuota()
+            if (state.ui.sheet === 'settings' && supportsQuota()) refreshQuota()
           } else if (eventName === 'changed' && data) {
             onServerChanged(data)
           } else if (eventName === 'approvals' && data) {
@@ -1061,17 +1066,152 @@
     elements.newCreateBtn.textContent = state.ui.newBusy ? '正在创建…' : '创建并开始'
   }
 
+  /* ---------------- account quota ---------------- */
+
+  function supportsQuota() {
+    return Boolean(state.config && bridgeSupports(1, 2, 2))
+  }
+
+  function formatQuotaAmount(amount, currency) {
+    var code = String(currency || '').toUpperCase()
+    var symbol = code === 'CNY' ? '¥' : code === 'USD' ? '$' : (code ? code + ' ' : '')
+    var value = Number(amount)
+    if (!Number.isFinite(value)) return symbol + String(amount == null ? '' : amount)
+    if (value === 0) return symbol + '0.00'
+    if (value < 0) {
+      var abs = Math.abs(value)
+      if (abs < 0.01) return '-' + symbol + '0.01'
+      return '-' + symbol + (Math.floor(abs * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    }
+    if (value < 0.01) return '<' + symbol + '0.01'
+    var rounded = Math.floor(value * 100) / 100
+    return symbol + rounded.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  }
+
+  function formatQuotaWallets(wallets) {
+    if (!Array.isArray(wallets) || !wallets.length) return '—'
+    return wallets.map(function (wallet) {
+      return formatQuotaAmount(wallet.balance, wallet.currency)
+    }).join(' · ')
+  }
+
+  function setQuotaLink(element, url) {
+    if (!element) return false
+    if (typeof url === 'string' && /^https?:\/\//i.test(url) && url.length <= 2048) {
+      element.href = url
+      element.hidden = false
+      return true
+    }
+    element.removeAttribute('href')
+    element.hidden = true
+    return false
+  }
+
+  function renderQuota() {
+    if (!elements.quotaCard) return
+    var q = state.quota
+    var supported = supportsQuota()
+    elements.quotaCard.classList.toggle('is-unavailable', !supported)
+    elements.quotaCard.setAttribute('aria-busy', supported && q.loading ? 'true' : 'false')
+    elements.quotaRefreshBtn.hidden = !supported
+    elements.quotaRefreshBtn.disabled = !supported || q.loading
+    elements.quotaRefreshBtn.classList.toggle('is-spinning', supported && q.loading)
+    elements.quotaBalance.textContent = '—'
+    elements.quotaBonus.textContent = '—'
+    elements.quotaActions.hidden = true
+    elements.quotaUsageLink.removeAttribute('href')
+    elements.quotaUsageLink.hidden = true
+    elements.quotaTopUpLink.removeAttribute('href')
+    elements.quotaTopUpLink.hidden = true
+    if (!supported) {
+      elements.quotaAccountName.textContent = '额度'
+      elements.quotaAccountMeta.textContent = '需要重启并更新 DSH'
+      elements.quotaNote.textContent = '电脑端 DSH 需要完全退出并重新打开到 v1.2.2 后才能读取账号额度。'
+      return
+    }
+    if (!q.data) {
+      if (q.loading) {
+        elements.quotaAccountName.textContent = '正在读取额度…'
+        elements.quotaAccountMeta.textContent = '通过 DSH 账号服务查询'
+        elements.quotaNote.textContent = '正在向 DeepSeek 账号服务查询当前余额。'
+      } else if (q.error) {
+        elements.quotaAccountName.textContent = '额度暂时不可用'
+        elements.quotaAccountMeta.textContent = '读取失败'
+        elements.quotaNote.textContent = '读取额度失败：' + errorMessage(q.error) + '。可以点右上角刷新重试。'
+      } else {
+        elements.quotaAccountName.textContent = '正在读取额度…'
+        elements.quotaAccountMeta.textContent = '通过 DSH 账号服务查询'
+        elements.quotaNote.textContent = '余额由 DSH 从 DeepSeek 账号服务读取。'
+      }
+      return
+    }
+    var data = q.data
+    if (!data.signedIn) {
+      elements.quotaAccountName.textContent = '未登录 DeepSeek 账号'
+      elements.quotaAccountMeta.textContent = 'DSH 当前未保存 DeepSeek 账号登录'
+      elements.quotaNote.textContent = '请在电脑上的 DSH 账号与余额中登录后再回来刷新。若正在使用 API Key，可在 DeepSeek 开放平台查看用量。'
+      return
+    }
+    var profile = data.profile || {}
+    elements.quotaAccountName.textContent = profile.name || '已登录 DeepSeek'
+    elements.quotaAccountMeta.textContent = profile.contact || 'DeepSeek 账号'
+    if (data.balanceStatus === 'ready') {
+      elements.quotaBalance.textContent = formatQuotaWallets(data.purchased)
+      elements.quotaBonus.textContent = formatQuotaWallets(data.bonus)
+      var updated = timeOnly(data.fetchedAt)
+      elements.quotaNote.textContent = updated ? '更新于 ' + updated : '余额来自 DSH 账号服务'
+      if (q.error) elements.quotaNote.textContent += ' · 刷新失败，显示上次结果'
+    } else {
+      elements.quotaNote.textContent = '余额暂时读取失败，请点右上角刷新重试。' + (q.error ? ' ' + errorMessage(q.error) : '')
+    }
+    var links = data.links || {}
+    var hasUsage = setQuotaLink(elements.quotaUsageLink, links.usageUrl)
+    var hasTopUp = setQuotaLink(elements.quotaTopUpLink, links.topUpUrl)
+    elements.quotaActions.hidden = !(hasUsage || hasTopUp)
+  }
+
+  function refreshQuota() {
+    if (!state.config) return Promise.resolve()
+    var q = state.quota
+    if (!supportsQuota()) {
+      q.loading = false
+      renderQuota()
+      return Promise.resolve()
+    }
+    if (q.fetchPromise) return q.fetchPromise
+    q.loading = true
+    q.error = null
+    renderQuota()
+    var promise = apiFetch('/api/account/quota', { timeout: 45000 }).then(function (result) {
+      q.loading = false
+      q.data = result || null
+      q.loadedAt = Date.now()
+      q.error = null
+      renderQuota()
+    }).catch(function (error) {
+      q.loading = false
+      if (!error || error.code !== 'UNAUTHORIZED') q.error = error
+      renderQuota()
+    })
+    q.fetchPromise = promise
+    promise.finally(function () {
+      if (q.fetchPromise === promise) q.fetchPromise = null
+    })
+    return promise
+  }
+
   function prepareSettingsSheet() {
     var config = state.config
     if (!config) return
     elements.settingsServerName.textContent = (config.server && config.server.name) || '我的电脑'
     elements.settingsDeviceName.textContent = '此手机 · ' + ((config.device && config.device.name) || '已配对')
     elements.settingsUrl.textContent = config.baseUrl.replace(/^https?:\/\//, '')
-    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.2.1')
+    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.2.2')
     elements.settingsDshVersion.textContent = 'v' + ((config.server && config.server.dshVersion) || '—')
     elements.settingsDeviceId.textContent = (config.device && config.device.name) || '已配对'
     updateThemeControl()
     updateConnectionUi()
+    refreshQuota()
   }
 
   async function createNewSession() {
@@ -1515,9 +1655,15 @@
     state.permissions.error = null
     state.permissions.pendingPreset = null
     state.permissions.busy = false
+    state.quota.data = null
+    state.quota.loading = false
+    state.quota.error = null
+    state.quota.loadedAt = 0
+    state.quota.fetchPromise = null
     if (elements.permissionAck) elements.permissionAck.checked = false
     renderApprovals()
     renderPermissionChip()
+    renderQuota()
   }
 
   function renderChatHeader() {
@@ -2714,6 +2860,7 @@
     elements.newCancelBtn.addEventListener('click', function () { closeSheet() })
     elements.sheetBackdrop.addEventListener('click', function () { closeSheet() })
     elements.permissionChip.addEventListener('click', openPermissionSheet)
+    elements.quotaRefreshBtn.addEventListener('click', function () { refreshQuota() })
     elements.permissionSheetCloseBtn.addEventListener('click', function () { closeSheet() })
     elements.permissionOptions.addEventListener('click', function (event) {
       var option = event.target.closest('[data-permission-preset]')

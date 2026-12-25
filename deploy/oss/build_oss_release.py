@@ -38,6 +38,8 @@ SCREENSHOTS = [
     ("19-permission-sheet.png", "当前会话权限模式"),
     ("20-permission-confirm.png", "完全权限风险确认"),
     ("21-approval-request.png", "手机权限审批"),
+    ("22-composer-controls.png", "权限选项与排队发送同一行"),
+    ("23-quota-settings.png", "设置里的账号额度"),
 ]
 
 

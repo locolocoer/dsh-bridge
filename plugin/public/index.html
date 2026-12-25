@@ -265,6 +265,36 @@
         </div>
         <span id="settingsOnline" class="settings-online"><i></i><span>在线</span></span>
       </div>
+      <span class="settings-section-label">额度</span>
+      <div id="quotaCard" class="quota-card" aria-live="polite" aria-busy="false">
+        <div class="quota-head">
+          <span class="quota-account-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M4 7.5h16v11H4zM4 10h16M7 14.5h4"/></svg>
+          </span>
+          <div class="quota-account-copy">
+            <strong id="quotaAccountName">正在读取额度…</strong>
+            <span id="quotaAccountMeta">通过 DSH 账号服务查询</span>
+          </div>
+          <button id="quotaRefreshBtn" class="round-icon quota-refresh" type="button" aria-label="刷新额度" title="刷新额度">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.34 5.66M20 4v7h-7"/></svg>
+          </button>
+        </div>
+        <div class="quota-balances">
+          <div class="quota-balance">
+            <span>充值余额</span>
+            <strong id="quotaBalance">—</strong>
+          </div>
+          <div class="quota-balance">
+            <span>赠金余额</span>
+            <strong id="quotaBonus">—</strong>
+          </div>
+        </div>
+        <p id="quotaNote" class="quota-note">余额由 DSH 从 DeepSeek 账号服务读取。</p>
+        <div id="quotaActions" class="quota-actions" hidden>
+          <a id="quotaUsageLink" class="quota-link" rel="noopener noreferrer">查询用量</a>
+          <a id="quotaTopUpLink" class="quota-link" rel="noopener noreferrer">充值</a>
+        </div>
+      </div>
       <span class="settings-section-label">连接信息</span>
       <div class="settings-list">
         <div class="settings-line"><span>电脑地址</span><code id="settingsUrl">—</code></div>

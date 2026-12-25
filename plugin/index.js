@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { createBridge } from './src/bridge.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-let packageVersion = '1.2.1'
+let packageVersion = '1.2.2'
 try {
   packageVersion = JSON.parse(fs.readFileSync(path.join(here, 'package.json'), 'utf8')).version || packageVersion
 } catch {}
@@ -42,6 +42,7 @@ export function apply(ctx, config = {}) {
       fileUploads: typeof ctx.get === 'function' ? ctx.get('fileUploads') : ctx.fileUploads,
       attachments: typeof ctx.get === 'function' ? ctx.get('attachments') : ctx.attachments,
       permissionPresets: typeof ctx.get === 'function' ? ctx.get('permissionPresets') : ctx.permissionPresets,
+      deepseekAccount: typeof ctx.get === 'function' ? ctx.get('deepseekAccount') : ctx.deepseekAccount,
       config,
       rootDir: here,
       version: packageVersion,
