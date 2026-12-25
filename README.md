@@ -479,7 +479,8 @@ curl.exe -sS -o NUL -w "%{http_code}`n" https://fdx.flyingfry.cc/api/trpc/ping  
 
 **1.2.5 验证记录（扫码连接与配对码输入修复）**：
 
-- Android APK 1.2.5 (versionCode 14) 本地构建成功：**305,559 字节**，SHA-256 `725E11BD25299A1FD53BF28FCD2F2C6B020CBCA79C9E6BA7A5B97F6CBD7999CD`；新增 `CAMERA` 权限、非必需相机硬件、`QrScanActivity`（相机 + ZXing core）与随包 `zxing-core-3.5.3.jar`（Apache-2.0，607,650 字节，SHA-256 `8d8064c1636fdaef7189dd9055c7d59950a8940a12f2293956446ec3c109fd82`）。iOS Actions 与 OSS 发布待填入。
+- `ios-v1.2.5` 标签的 [Release 构建 run 51787296381](https://github.com/locolocoer/dsh-bridge/actions/runs/51787296381) **成功**（首次编译通过新的 Swift 原生扫码页面）并创建 GitHub Release。Android APK 1.2.5 (versionCode 14) 本地构建成功：**305,559 字节**，SHA-256 `725E11BD25299A1FD53BF28FCD2F2C6B020CBCA79C9E6BA7A5B97F6CBD7999CD`；新增 `CAMERA` 权限、非必需相机硬件、`QrScanActivity`（相机 + ZXing core）与随包 `zxing-core-3.5.3.jar`（Apache-2.0，607,650 字节，SHA-256 `8d8064c1636fdaef7189dd9055c7d59950a8940a12f2293956446ec3c109fd82`）。
+- 官方 [GitHub Release IPA](https://github.com/locolocoer/dsh-bridge/releases/download/ios-v1.2.5/DSH-Pocket-iOS-1.2.5-unsigned.ipa)：**446,749 字节，SHA-256 `F0A8BD49E1E9A8B8661157EDBB906D67809F40120B1A503E276C83AE89205E4E`**。Bundle `cn.dsh.pocket` **1.2.5 (14)**、arm64、无签名，`verify-ios-ipa.py` 全部通过。
 - `tools/tests/pairing.test.mjs` 静态接线测试：**5 pairing/scanner checks passed**（输入框 `autocomplete=off`/`autocapitalize=off`/maxlength 20；`input` 事件不再改写 value；存在 compositionstart/end 与 blur 整理；扫码按钮隐藏→原生能力检测→`scanPairCode()`→`applyPairLinkText()`；Android CAMERA/QrScanActivity/ZXing jar/bridge；iOS NSCameraUsageDescription/QR 元数据输出/scanPairCode bridge）。配对码输入“一次按键两个字母”的根因修复为不再在输入法组合期间回写输入框，并移除 OTP autofill 与强制大写，改为失焦/组合结束后整理。
 - 已知未覆盖：本轮 DSH 沙箱阻止 Node 启动 Edge，未运行浏览器自动化；也没有实体 Android/iPhone 相机可测，原生扫码代码待 iOS Actions 编译和真机使用确认。Android `build-apk.ps1` 已实际 dex/lint/打包通过。
 - 其它回归：approvals.test 8 项及其余非浏览器测试（bridge/files/uploads/quota/models/对比度）通过。
