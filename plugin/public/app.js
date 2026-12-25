@@ -204,7 +204,7 @@
       id: null, detail: null, error: null, loading: false, detailLoading: false,
       olderLoading: false, signature: '', pending: [], drafts: loadStored(STORAGE.drafts, {}) || {},
       sendMode: 'queue', sendBusy: false, fromList: false, lastFetch: 0, awaitingSendSince: 0,
-      lastPendingLen: 0,
+      lastPendingLen: 0, uploadDrafts: [], uploadInFlight: [],
     },
     ui: { sheet: null, newCwd: '', projects: [], newBusy: false },
     file: { open: false, ref: null, trigger: null, requestId: 0, loading: false, error: null, blob: null, blobUrl: '', text: '', downloadBusy: false },
@@ -222,7 +222,7 @@
       'clearSearchBtn', 'filterRow', 'countAll', 'countRunning', 'listBanner', 'listBannerText', 'listBannerBtn',
       'listScroll', 'sessionList', 'chatView', 'chatBackBtn', 'chatTitle', 'chatSub', 'chatSubText', 'stopBtn',
       'chatRefreshBtn', 'chatBanner', 'chatBannerText', 'chatBannerBtn', 'chatScroll', 'chatInner',
-      'composerModeRow', 'modeToggle', 'modeToggleText', 'queueHint', 'composerInput', 'sendBtn',
+      'composerModeRow', 'modeToggle', 'modeToggleText', 'queueHint', 'composerAttachments', 'attachBtn', 'fileInput', 'composerInput', 'sendBtn',
       'sheetBackdrop', 'newSheet', 'newSheetCloseBtn', 'newProjectList', 'newProjectNote', 'newCancelBtn',
       'newCreateBtn', 'settingsSheet', 'settingsCloseBtn', 'settingsServerName', 'settingsDeviceName',
       'settingsOnline', 'settingsUrl', 'settingsBridgeVersion', 'settingsDshVersion', 'settingsDeviceId',
@@ -408,6 +408,7 @@
   function handleUnauthorized() {
     if (!state.config) return
     closeFileViewer()
+    clearUploadDrafts()
     var lastBase = state.config.baseUrl
     stopEvents()
     state.config = null
@@ -912,6 +913,7 @@
   async function openList(options) {
     options = options || {}
     if (state.file.open) closeFileViewer()
+    clearUploadDrafts()
     state.route = { name: 'list' }
     state.chat.id = null
     state.chat.detail = null
@@ -1038,7 +1040,7 @@
     elements.settingsServerName.textContent = (config.server && config.server.name) || '我的电脑'
     elements.settingsDeviceName.textContent = '此手机 · ' + ((config.device && config.device.name) || '已配对')
     elements.settingsUrl.textContent = config.baseUrl.replace(/^https?:\/\//, '')
-    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.1.4')
+    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.1.5')
     elements.settingsDshVersion.textContent = 'v' + ((config.server && config.server.dshVersion) || '—')
     elements.settingsDeviceId.textContent = (config.device && config.device.name) || '已配对'
     updateThemeControl()
@@ -1073,6 +1075,7 @@
     var name = (state.config.server && state.config.server.name) || '这台电脑'
     if (!window.confirm('在这台手机上断开与 “' + name + '” 的连接吗？\n之后需要重新配对才能继续使用。')) return
     closeFileViewer()
+    clearUploadDrafts()
     var lastBase = state.config.baseUrl
     stopEvents()
     state.config = null
@@ -1108,6 +1111,7 @@
     options = options || {}
     if (!state.config || !id) return
     if (state.file.open) closeFileViewer()
+    clearUploadDrafts()
     var fromHistory = Boolean(options.fromHistory)
     if (options.pushHistory && window.history && window.history.pushState) {
       window.history.pushState({ dshpocket: true }, '', '#/session/' + encodeURIComponent(id))
@@ -1200,7 +1204,7 @@
       r: detail.session && detail.session.running,
       h: Boolean(detail.hasMore),
       n: detail.nextBefore,
-      m: (detail.messages || []).map(function (m) { return [m.id, m.seq, m.time, m.text, m.fileRefs || []] }),
+      m: (detail.messages || []).map(function (m) { return [m.id, m.seq, m.time, m.text, m.fileRefs || [], m.attachments || [], m.hasText] }),
     }))
   }
 
@@ -1251,7 +1255,17 @@
   }
 
   function fileViewerContent(ref, contentHtml) {
-    return '<p class="file-viewer-path" title="' + esc(ref.path) + '">' + esc(ref.path) + '</p>' + contentHtml
+    var source = ref.source === 'attachment' ? '会话附件 · ' + (ref.name || '附件') : (ref.path || ref.name || '')
+    return '<p class="file-viewer-path" title="' + esc(source) + '">' + esc(source) + '</p>' + contentHtml
+  }
+
+  function fileApiPath(ref) {
+    if (ref.source === 'attachment') {
+      if (ref.attachmentType === 'image' && ref.url) return ref.url
+      var kind = ref.attachmentType === 'image' ? 'image' : 'file'
+      return '/api/sessions/' + encodeURIComponent(state.chat.id) + '/attachments/' + kind + '?attachmentId=' + encodeURIComponent(ref.attachmentId)
+    }
+    return '/api/sessions/' + encodeURIComponent(state.chat.id) + '/file?path=' + encodeURIComponent(ref.path)
   }
 
   function sourceLinesHtml(text, ref) {
@@ -1341,7 +1355,7 @@
     elements.fileViewer.hidden = false
     elements.fileViewerBody.innerHTML = fileViewerContent(ref, '<div class="file-viewer-loading" role="status"><span class="file-spinner" aria-hidden="true"></span><span>正在读取文件…</span></div>')
     try { elements.fileViewerCloseBtn.focus({ preventScroll: true }) } catch (error) {}
-    apiFetchBlob('/api/sessions/' + encodeURIComponent(state.chat.id) + '/file?path=' + encodeURIComponent(ref.path), { timeout: 120000 }).then(function (blob) {
+    apiFetchBlob(fileApiPath(ref), { timeout: 120000 }).then(function (blob) {
       if (requestId !== state.file.requestId) return
       state.file.loading = false
       state.file.blob = blob
@@ -1403,7 +1417,7 @@
       state.file.downloadBusy = true
       elements.fileViewerDownloadBtn.disabled = true
       var shareRequestId = state.file.requestId
-      var shareURL = state.config.baseUrl + '/api/sessions/' + encodeURIComponent(state.chat.id) + '/file?path=' + encodeURIComponent(ref.path)
+      var shareURL = state.config.baseUrl + fileApiPath(ref)
       var finishShare = function () {
         if (shareRequestId === state.file.requestId) {
           state.file.downloadBusy = false
@@ -1434,7 +1448,7 @@
     if (state.file.downloadBusy || ref.size > FILE_DOWNLOAD_LIMIT) return
     state.file.downloadBusy = true
     elements.fileViewerDownloadBtn.disabled = true
-    apiFetchBlob('/api/sessions/' + encodeURIComponent(state.chat.id) + '/file?path=' + encodeURIComponent(ref.path), { timeout: 120000 }).then(function (blob) {
+    apiFetchBlob(fileApiPath(ref), { timeout: 120000 }).then(function (blob) {
       if (requestId !== state.file.requestId) return
       state.file.blob = blob
       triggerFileDownload(blob, ref.name)
@@ -1468,13 +1482,429 @@
     return output + esc(source.slice(last))
   }
 
+  /* ---------------- attachments in messages + composer uploads ---------------- */
+
+  var CLIENT_FILE_KIND_BY_EXT = {
+    png: 'image', jpg: 'image', jpeg: 'image', gif: 'image', webp: 'image', bmp: 'image', heic: 'image', heif: 'image', svg: 'image', avif: 'image', tif: 'image', tiff: 'image',
+    pdf: 'pdf', md: 'markdown', markdown: 'markdown', mdx: 'markdown',
+    txt: 'text', log: 'text', json: 'text', yml: 'text', yaml: 'text', toml: 'text', ini: 'text', env: 'text', csv: 'text', xml: 'text', html: 'text', htm: 'text', css: 'text', scss: 'text', less: 'text', js: 'text', mjs: 'text', cjs: 'text', jsx: 'text', ts: 'text', tsx: 'text', py: 'text', java: 'text', kt: 'text', c: 'text', cc: 'text', cpp: 'text', h: 'text', hpp: 'text', cs: 'text', go: 'text', rs: 'text', rb: 'text', php: 'text', swift: 'text', sh: 'text', bash: 'text', zsh: 'text', ps1: 'text', cmd: 'text', bat: 'text', sql: 'text', patch: 'text', diff: 'text',
+    mp3: 'audio', wav: 'audio', m4a: 'audio', aac: 'audio', ogg: 'audio', flac: 'audio', mp4: 'video', mov: 'video', m4v: 'video', mkv: 'video', webm: 'video', avi: 'video',
+    zip: 'archive', rar: 'archive', '7z': 'archive', tar: 'archive', gz: 'archive', tgz: 'archive', bz2: 'archive', xz: 'archive',
+    apk: 'apk', ipa: 'ipa', exe: 'installer', msi: 'installer', dmg: 'installer', pkg: 'installer', deb: 'installer', rpm: 'installer',
+  }
+  var ATTACHMENT_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
+  var MAX_UPLOAD_DRAFTS = 20
+  var MAX_IMAGE_UPLOAD_BYTES = 50 * 1024 * 1024
+  var MAX_FILE_UPLOAD_BYTES = 100 * 1024 * 1024
+
+  function fileKindForName(name) {
+    var value = String(name || '').toLowerCase()
+    var dot = value.lastIndexOf('.')
+    return (dot >= 0 && CLIENT_FILE_KIND_BY_EXT[value.slice(dot + 1)]) || 'other'
+  }
+
+  function attachmentKindOf(attachment) {
+    if (!attachment) return 'other'
+    if (attachment.kind) return attachment.kind
+    return attachment.type === 'image' ? 'image' : fileKindForName(attachment.name || '')
+  }
+
+  function attachmentLabel(attachment) {
+    return (attachment && attachment.name) || (attachment && attachment.type === 'image' ? '图片' : '附件')
+  }
+
+  function attachmentMeta(attachment) {
+    var parts = [fileKindLabel(attachmentKindOf(attachment))]
+    if (attachment.type === 'image' && attachment.width && attachment.height) parts.push(attachment.width + '×' + attachment.height)
+    parts.push(formatBytes(attachment.bytes))
+    if (attachment.pending) parts.push('发送中…')
+    return parts.join(' · ')
+  }
+
+  function attachmentViewRef(attachment) {
+    return {
+      source: 'attachment',
+      attachmentId: attachment.attachmentId,
+      attachmentType: attachment.type,
+      name: attachmentLabel(attachment),
+      label: attachmentLabel(attachment),
+      size: Number(attachment.bytes) || 0,
+      kind: attachmentKindOf(attachment),
+      lineStart: null,
+      lineEnd: null,
+      url: attachment.url || '',
+      mediaType: attachment.mediaType || '',
+    }
+  }
+
+  function attachmentImageSrc(attachment) {
+    var url = attachment.url || ''
+    if (!url) return ''
+    return /^https?:\/\//i.test(url) ? url : state.config.baseUrl + url
+  }
+
+  function messageAttachmentsHtml(message) {
+    var attachments = Array.isArray(message.attachments) ? message.attachments : []
+    if (!attachments.length) return ''
+    var images = []
+    var files = []
+    for (var i = 0; i < attachments.length; i += 1) {
+      var attachment = attachments[i]
+      if (!attachment) continue
+      if (attachment.type === 'image' && attachment.url && !attachment.pending) images.push({ attachment: attachment, index: i })
+      else files.push({ attachment: attachment, index: i })
+    }
+    var html = ''
+    if (images.length) {
+      html += '<div class="attachment-images count-' + Math.min(images.length, 4) + '" role="group" aria-label="消息中的图片">'
+      images.forEach(function (entry) {
+        var attachment = entry.attachment
+        var label = attachmentLabel(attachment)
+        html += '<button type="button" class="attachment-image-button" data-attachment-index="' + entry.index + '" aria-label="查看图片：' + esc(label) + '">'
+        html += '<img class="attachment-image-thumb" src="' + esc(attachmentImageSrc(attachment)) + '" alt="' + esc(label) + '" loading="lazy">'
+        html += '<span class="attachment-image-size">' + esc(formatBytes(attachment.bytes)) + '</span></button>'
+      })
+      html += '</div>'
+    }
+    if (files.length) {
+      html += '<div class="file-tray attachment-tray" role="group" aria-label="消息中的附件">'
+      files.forEach(function (entry) {
+        var attachment = entry.attachment
+        var label = attachmentLabel(attachment)
+        var pending = Boolean(attachment.pending)
+        html += pending
+          ? '<div class="file-chip is-pending" role="listitem">'
+          : '<button type="button" class="file-chip" data-attachment-index="' + entry.index + '" aria-label="打开附件：' + esc(label) + '">'
+        html += '<span class="file-chip-icon" aria-hidden="true">' + fileKindIcon(attachmentKindOf(attachment)) + '</span>'
+        html += '<span class="file-chip-copy"><strong>' + esc(label) + '</strong><span>' + esc(attachmentMeta(attachment)) + '</span></span>'
+        if (!pending) html += '<svg class="file-chip-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>'
+        html += pending ? '</div>' : '</button>'
+      })
+      html += '</div>'
+    }
+    return html
+  }
+
+  function visualAttachmentText(drafts) {
+    var images = 0
+    var names = []
+    ;(drafts || []).forEach(function (draft) {
+      if (draft.isImage) images += 1
+      else names.push(draft.name)
+    })
+    var extras = []
+    if (images > 0) extras.push('[图片' + (images > 1 ? ' ×' + images : '') + ']')
+    if (names.length > 0) extras.push(names.length === 1 && names[0] ? '[文件：' + names[0] + ']' : '[文件 ×' + names.length + ']')
+    return extras.join(' ')
+  }
+
+  function findUploadDraft(id) {
+    var list = state.chat.uploadDrafts || []
+    for (var i = 0; i < list.length; i += 1) if (list[i].id === id) return list[i]
+    return null
+  }
+
+  function draftExists(draft) {
+    return (state.chat.uploadDrafts || []).indexOf(draft) >= 0 || (state.chat.uploadInFlight || []).indexOf(draft) >= 0
+  }
+
+  function revokeDraftPreview(draft) {
+    if (!draft || !draft.previewUrl) return
+    try { URL.revokeObjectURL(draft.previewUrl) } catch (error) {}
+    draft.previewUrl = ''
+  }
+
+  function clearUploadDrafts() {
+    var groups = [state.chat.uploadDrafts || [], state.chat.uploadInFlight || []]
+    groups.forEach(function (list) {
+      list.forEach(function (draft) {
+        if (draft.xhr) {
+          try { draft.xhr.abort() } catch (error) {}
+          draft.xhr = null
+        }
+        revokeDraftPreview(draft)
+      })
+    })
+    state.chat.uploadDrafts = []
+    state.chat.uploadInFlight = []
+    renderComposerAttachments()
+    updateComposer()
+  }
+
+  function draftStatusText(draft) {
+    if (draft.status === 'uploading') return '上传中… ' + (draft.progress || 0) + '%'
+    if (draft.status === 'ready') return '已就绪'
+    if (draft.status === 'error') return '上传失败 · 点按重试'
+    return '正在准备…'
+  }
+
+  function renderComposerAttachments() {
+    if (!elements.composerAttachments) return
+    var drafts = state.chat.uploadDrafts || []
+    if (!drafts.length) {
+      elements.composerAttachments.hidden = true
+      elements.composerAttachments.innerHTML = ''
+      return
+    }
+    var html = ''
+    drafts.forEach(function (draft) {
+      var kind = draft.isImage ? 'image' : (draft.kind || fileKindForName(draft.name))
+      var status = draftStatusText(draft)
+      html += '<div class="composer-attachment' + (draft.status === 'error' ? ' is-error' : '') + '" role="listitem" data-draft-id="' + esc(draft.id) + '">'
+      if (draft.isImage && draft.previewUrl) {
+        html += '<img class="composer-attachment-preview" src="' + esc(draft.previewUrl) + '" alt="">'
+      } else {
+        html += '<span class="composer-attachment-icon" aria-hidden="true">' + fileKindIcon(kind) + '</span>'
+      }
+      if (draft.status === 'error') {
+        html += '<button type="button" class="composer-attachment-copy composer-attachment-retry" data-draft-retry="' + esc(draft.id) + '" aria-label="重试上传：' + esc(draft.name) + '"><strong>' + esc(draft.name) + '</strong><span data-draft-progress="' + esc(draft.id) + '">' + esc(status) + '</span></button>'
+      } else {
+        html += '<div class="composer-attachment-copy"><strong>' + esc(draft.name) + '</strong><span data-draft-progress="' + esc(draft.id) + '">' + esc(status) + '</span></div>'
+      }
+      html += '<button type="button" class="attachment-remove" data-draft-remove="' + esc(draft.id) + '" aria-label="移除附件：' + esc(draft.name) + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>'
+      html += '</div>'
+    })
+    elements.composerAttachments.innerHTML = html
+    elements.composerAttachments.hidden = false
+  }
+
+  function addUploadDrafts(fileList) {
+    if (!state.config || !state.chat.id) return
+    var files = Array.prototype.slice.call(fileList || [])
+    var drafts = state.chat.uploadDrafts || (state.chat.uploadDrafts = [])
+    var room = MAX_UPLOAD_DRAFTS - drafts.length
+    if (files.length > room) {
+      showToast('一条消息最多添加 ' + MAX_UPLOAD_DRAFTS + ' 个附件')
+      files = files.slice(0, Math.max(0, room))
+    }
+    if (!files.length) return
+    var chatId = state.chat.id
+    files.forEach(function (file) {
+      var draft = {
+        id: randomId(),
+        file: file,
+        name: (file.name || '附件').slice(0, 200),
+        size: file.size || 0,
+        mediaType: String(file.type || '').toLowerCase(),
+        isImage: false,
+        kind: fileKindForName(file.name),
+        status: 'preparing',
+        error: '',
+        progress: 0,
+        receiptId: '',
+        previewUrl: '',
+        xhr: null,
+      }
+      drafts.push(draft)
+      prepareUploadDraft(draft, chatId)
+    })
+    renderComposerAttachments()
+    updateComposer()
+  }
+
+  function replaceFileExtension(name, extension) {
+    var base = String(name || 'image')
+    var dot = base.lastIndexOf('.')
+    if (dot > 0) base = base.slice(0, dot)
+    return (base || 'image') + '.' + extension
+  }
+
+  async function convertImageFileToJpeg(file) {
+    var bitmap = null
+    var sourceUrl = ''
+    try {
+      if (typeof createImageBitmap === 'function') {
+        try { bitmap = await createImageBitmap(file) } catch (error) {}
+      }
+      var source = bitmap
+      if (!source) {
+        sourceUrl = URL.createObjectURL(file)
+        source = await new Promise(function (resolve, reject) {
+          var image = new Image()
+          image.onload = function () { resolve(image) }
+          image.onerror = function () { reject(new Error('image decode failed')) }
+          image.src = sourceUrl
+        })
+      }
+      var width = source.width || source.naturalWidth || 0
+      var height = source.height || source.naturalHeight || 0
+      if (!width || !height) throw new Error('image dimensions unavailable')
+      var scale = Math.min(1, 4096 / Math.max(width, height))
+      var targetWidth = Math.max(1, Math.round(width * scale))
+      var targetHeight = Math.max(1, Math.round(height * scale))
+      var canvas = document.createElement('canvas')
+      canvas.width = targetWidth
+      canvas.height = targetHeight
+      var context = canvas.getContext('2d')
+      if (!context) throw new Error('canvas unavailable')
+      context.fillStyle = '#ffffff'
+      context.fillRect(0, 0, targetWidth, targetHeight)
+      context.drawImage(source, 0, 0, targetWidth, targetHeight)
+      var blob = await new Promise(function (resolve) { canvas.toBlob(resolve, 'image/jpeg', 0.9) })
+      if (!blob) throw new Error('image conversion failed')
+      return new File([blob], replaceFileExtension(file.name || 'image', 'jpg'), { type: 'image/jpeg', lastModified: Date.now() })
+    } finally {
+      if (bitmap && typeof bitmap.close === 'function') {
+        try { bitmap.close() } catch (error) {}
+      }
+      if (sourceUrl) {
+        try { URL.revokeObjectURL(sourceUrl) } catch (error) {}
+      }
+    }
+  }
+
+  async function prepareUploadDraft(draft, chatId) {
+    if (!state.config || state.chat.id !== chatId || !draftExists(draft)) return
+    try {
+      var file = draft.file
+      var mediaType = String(file.type || '').toLowerCase()
+      var name = draft.name
+      var isImage = ATTACHMENT_IMAGE_TYPES.indexOf(mediaType) >= 0
+      var looksLikeUnsupportedImage = mediaType.indexOf('image/') === 0 && mediaType !== 'image/svg+xml'
+        || (!mediaType && /\.(heic|heif|avif)$/i.test(name))
+      if (!isImage && looksLikeUnsupportedImage) {
+        try {
+          file = await convertImageFileToJpeg(file)
+          name = replaceFileExtension(name, 'jpg')
+          mediaType = 'image/jpeg'
+          isImage = true
+        } catch (conversionError) {
+          throw makeError('这个图片格式暂不支持，请选择 JPEG、PNG、WebP 或 GIF 图片。', 'unsupported_image')
+        }
+      }
+      if (!state.config || state.chat.id !== chatId || !draftExists(draft)) return
+      if (!file || !file.size) throw makeError('这个文件是空的，无法发送。', 'empty_file')
+      if (isImage && file.size > MAX_IMAGE_UPLOAD_BYTES) throw makeError('图片过大，单张最多 50 MB。', 'file_too_large')
+      if (!isImage && file.size > MAX_FILE_UPLOAD_BYTES) throw makeError('文件过大，单个最多 100 MB。', 'file_too_large')
+      draft.file = file
+      draft.name = name
+      draft.size = file.size
+      draft.mediaType = mediaType
+      draft.isImage = isImage
+      draft.kind = isImage ? 'image' : fileKindForName(name)
+      revokeDraftPreview(draft)
+      if (isImage) draft.previewUrl = URL.createObjectURL(file)
+      renderComposerAttachments()
+      updateComposer()
+      uploadDraft(draft, chatId)
+    } catch (error) {
+      if (!state.config || state.chat.id !== chatId || !draftExists(draft)) return
+      draft.status = 'error'
+      draft.error = errorMessage(error)
+      renderComposerAttachments()
+      updateComposer()
+      showToast(draft.error)
+    }
+  }
+
+  function uploadDraft(draft, chatId) {
+    if (!state.config || state.chat.id !== chatId || !draftExists(draft)) return
+    draft.status = 'uploading'
+    draft.progress = 0
+    draft.error = ''
+    renderComposerAttachments()
+    updateComposer()
+    var xhr = new XMLHttpRequest()
+    draft.xhr = xhr
+    var path = '/api/sessions/' + encodeURIComponent(chatId) + '/uploads?name=' + encodeURIComponent(draft.name) + '&kind=' + (draft.isImage ? 'image' : 'file')
+    if (draft.isImage) path += '&mediaType=' + encodeURIComponent(draft.mediaType)
+    xhr.open('POST', state.config.baseUrl + path, true)
+    xhr.setRequestHeader('Authorization', 'Bearer ' + state.config.token)
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream')
+    xhr.timeout = 20 * 60 * 1000
+    xhr.upload.onprogress = function (event) {
+      if (!event.lengthComputable || !event.total) return
+      draft.progress = Math.min(99, Math.round(event.loaded / event.total * 100))
+      var label = elements.composerAttachments && elements.composerAttachments.querySelector('[data-draft-progress="' + draft.id + '"]')
+      if (label) label.textContent = '上传中… ' + draft.progress + '%'
+    }
+    var finish = function () {
+      if (draft.xhr === xhr) draft.xhr = null
+    }
+    var fail = function (message) {
+      if (draft.xhr !== xhr) return
+      finish()
+      if (!state.config || state.chat.id !== chatId || !draftExists(draft)) return
+      draft.status = 'error'
+      draft.error = message
+      renderComposerAttachments()
+      updateComposer()
+      showToast(message)
+    }
+    xhr.onload = function () {
+      if (draft.xhr !== xhr) return
+      finish()
+      var data = null
+      try { data = JSON.parse(xhr.responseText || '{}') } catch (error) {}
+      if (xhr.status === 401) {
+        handleUnauthorized()
+        return
+      }
+      if (!state.config || state.chat.id !== chatId || !draftExists(draft)) return
+      if (xhr.status >= 200 && xhr.status < 300 && data && data.receiptId) {
+        draft.status = 'ready'
+        draft.progress = 100
+        draft.receiptId = data.receiptId
+        if (data.upload && typeof data.upload.name === 'string' && data.upload.name) draft.name = data.upload.name
+        if (data.upload && Number(data.upload.bytes) > 0) draft.size = Number(data.upload.bytes)
+        if (data.upload && typeof data.upload.mediaType === 'string' && data.upload.mediaType) draft.mediaType = data.upload.mediaType
+        renderComposerAttachments()
+        updateComposer()
+        return
+      }
+      fail((data && data.message) || ('上传失败（' + xhr.status + '）'))
+    }
+    xhr.onerror = function () { fail('附件上传失败，请检查网络后重试。') }
+    xhr.ontimeout = function () { fail('附件上传超时，请点按重试。') }
+    xhr.onabort = function () { finish() }
+    try { xhr.send(draft.file) } catch (error) { fail('附件上传失败，请稍后重试。') }
+  }
+
+  function removeUploadDraft(id) {
+    var list = state.chat.uploadDrafts || []
+    var index = -1
+    for (var i = 0; i < list.length; i += 1) if (list[i].id === id) index = i
+    if (index < 0) return
+    var draft = list[index]
+    if (draft.xhr) {
+      try { draft.xhr.abort() } catch (error) {}
+      draft.xhr = null
+    }
+    revokeDraftPreview(draft)
+    list.splice(index, 1)
+    renderComposerAttachments()
+    updateComposer()
+  }
+
+  function retryUploadDraft(id) {
+    var draft = findUploadDraft(id)
+    if (!draft || !state.config || !state.chat.id) return
+    draft.status = 'preparing'
+    draft.error = ''
+    draft.progress = 0
+    draft.receiptId = ''
+    renderComposerAttachments()
+    updateComposer()
+    prepareUploadDraft(draft, state.chat.id)
+  }
+
+  function onAttachmentFileInputChange() {
+    var files = elements.fileInput && elements.fileInput.files
+    if (files && files.length) addUploadDrafts(files)
+    if (elements.fileInput) elements.fileInput.value = ''
+  }
+
   function messageHtml(message) {
+    var pending = Boolean(message.pending)
+    var attachments = Array.isArray(message.attachments) ? message.attachments : []
+    var showText = message.hasText !== false || !attachments.length
+    var attachmentsHtml = messageAttachmentsHtml(message)
     if (message.role === 'user') {
-      var pending = Boolean(message.pending)
       return [
         '<div class="msg-row user" data-message-id="' + esc(message.id) + '">',
         '  <div class="user-wrap">',
-        '    <div class="user-bubble' + (pending ? ' is-pending' : '') + '">' + renderUserText(message.text) + '</div>',
+        showText ? '    <div class="user-bubble' + (pending ? ' is-pending' : '') + '">' + renderUserText(message.text) + '</div>' : '',
+        attachmentsHtml,
         messageFileTray(message),
         '    <div class="msg-meta' + (pending ? ' is-pending' : '') + '">' + (pending ? '发送中…' : esc(timeOnly(message.time))) + '</div>',
         '  </div>',
@@ -1485,7 +1915,8 @@
       '<div class="msg-row assistant" data-message-id="' + esc(message.id) + '">',
       '  <div class="assistant-avatar" aria-hidden="true">DSH</div>',
       '  <div class="assistant-wrap">',
-      '    <div class="assistant-card">' + MD.render(message.text) + '</div>',
+      showText ? '    <div class="assistant-card">' + MD.render(message.text) + '</div>' : '',
+      attachmentsHtml,
       messageFileTray(message),
       '    <div class="msg-meta">' + esc(timeOnly(message.time)) + '</div>',
       '  </div>',
@@ -1568,8 +1999,12 @@
     } else if (state.chat.sendMode !== 'queue') {
       state.chat.sendMode = 'queue'
     }
-    var canSend = Boolean(state.config && state.chat.id && !state.chat.sendBusy && elements.composerInput.value.trim())
+    var uploadDrafts = state.chat.uploadDrafts || []
+    var hasReadyDraft = uploadDrafts.some(function (draft) { return draft.status === 'ready' })
+    var draftBlocked = uploadDrafts.some(function (draft) { return draft.status !== 'ready' })
+    var canSend = Boolean(state.config && state.chat.id && !state.chat.sendBusy && (elements.composerInput.value.trim() || hasReadyDraft) && !draftBlocked)
     elements.sendBtn.disabled = !canSend
+    if (elements.attachBtn) elements.attachBtn.disabled = Boolean(!state.config || !state.chat.id || state.chat.sendBusy)
     elements.sendBtn.classList.toggle('is-loading', Boolean(state.chat.sendBusy))
     elements.sendBtn.setAttribute('aria-busy', state.chat.sendBusy ? 'true' : 'false')
   }
@@ -1711,7 +2146,13 @@
     var chat = state.chat
     if (!state.config || !chat.id || chat.sendBusy) return
     var text = elements.composerInput.value
-    if (!text.trim()) return
+    var allDrafts = chat.uploadDrafts || []
+    if (allDrafts.some(function (draft) { return draft.status !== 'ready' })) {
+      showToast(allDrafts.some(function (draft) { return draft.status === 'error' }) ? '有附件上传失败，请重试或移除后再发送。' : '附件还在上传，请稍等。')
+      return
+    }
+    var sentDrafts = allDrafts.filter(function (draft) { return draft.status === 'ready' })
+    if (!text.trim() && !sentDrafts.length) return
     var id = chat.id
     var mode = chat.sendMode === 'steer' ? 'steer' : 'queue'
     var requestId = randomId()
@@ -1719,21 +2160,50 @@
     if (chat.detail && Array.isArray(chat.detail.messages)) {
       chat.detail.messages.forEach(function (message) { if (typeof message.seq === 'number' && message.seq > baselineSeq) baselineSeq = message.seq })
     }
-    var pending = { id: 'local-' + requestId, role: 'user', text: text, time: Date.now(), sentAt: Date.now(), pending: true, requestId: requestId, baselineSeq: baselineSeq }
+    var pendingAttachments = sentDrafts.map(function (draft) {
+      return {
+        type: draft.isImage ? 'image' : 'file',
+        pending: true,
+        name: draft.name,
+        bytes: draft.size,
+        mediaType: draft.mediaType || '',
+        kind: draft.isImage ? 'image' : (draft.kind || fileKindForName(draft.name)),
+      }
+    })
+    var pending = {
+      id: 'local-' + requestId,
+      role: 'user',
+      text: text.trim() || visualAttachmentText(sentDrafts),
+      hasText: Boolean(text.trim()),
+      attachments: pendingAttachments,
+      time: Date.now(),
+      sentAt: Date.now(),
+      pending: true,
+      requestId: requestId,
+      baselineSeq: baselineSeq,
+    }
     chat.sendBusy = true
+    chat.uploadDrafts = allDrafts.filter(function (draft) { return sentDrafts.indexOf(draft) < 0 })
+    chat.uploadInFlight = (chat.uploadInFlight || []).concat(sentDrafts)
     chat.pending.push(pending)
     chat.awaitingSendSince = Date.now()
     elements.composerInput.value = ''
     delete chat.drafts[id]
     saveStored(STORAGE.drafts, chat.drafts)
     autosizeInput()
+    renderComposerAttachments()
     renderChat()
     scrollChatBottom(true)
+    var clearInFlight = function () {
+      chat.uploadInFlight = (chat.uploadInFlight || []).filter(function (draft) { return sentDrafts.indexOf(draft) < 0 })
+    }
     try {
       await apiFetch('/api/sessions/' + encodeURIComponent(id) + '/messages', {
         method: 'POST', timeout: 26000,
-        body: { text: text, mode: mode, requestId: requestId, clientTimeZone: timeZoneGuess() },
+        body: { text: text, mode: mode, requestId: requestId, clientTimeZone: timeZoneGuess(), receipts: sentDrafts.map(function (draft) { return draft.receiptId }) },
       })
+      clearInFlight()
+      sentDrafts.forEach(revokeDraftPreview)
       if (chat.id === id) {
         chat.sendBusy = false
         updateComposer()
@@ -1745,14 +2215,18 @@
       }
     } catch (error) {
       if (error && error.code === 'UNAUTHORIZED') return
+      clearInFlight()
       if (chat.id === id) {
         chat.sendBusy = false
         chat.pending = chat.pending.filter(function (item) { return item.requestId !== requestId })
+        var restored = sentDrafts.filter(function (draft) { return (chat.uploadDrafts || []).indexOf(draft) < 0 })
+        chat.uploadDrafts = restored.concat(chat.uploadDrafts || [])
         var current = elements.composerInput.value
         elements.composerInput.value = current ? text + '\n' + current : text
         chat.drafts[id] = elements.composerInput.value
         saveStored(STORAGE.drafts, chat.drafts)
         autosizeInput()
+        renderComposerAttachments()
         renderChat()
         updateComposer()
         showToast(errorMessage(error) + ' 内容已放回输入框。')
@@ -1969,6 +2443,20 @@
       state.chat.sendMode = state.chat.sendMode === 'steer' ? 'queue' : 'steer'
       updateComposer()
     })
+    elements.attachBtn.addEventListener('click', function () {
+      if (!state.config || !state.chat.id || state.chat.sendBusy) return
+      elements.fileInput.click()
+    })
+    elements.fileInput.addEventListener('change', onAttachmentFileInputChange)
+    elements.composerAttachments.addEventListener('click', function (event) {
+      var remove = event.target.closest('[data-draft-remove]')
+      if (remove) {
+        removeUploadDraft(remove.dataset.draftRemove)
+        return
+      }
+      var retry = event.target.closest('[data-draft-retry]')
+      if (retry) retryUploadDraft(retry.dataset.draftRetry)
+    })
     elements.composerInput.addEventListener('input', function () {
       if (state.chat.id) {
         state.chat.drafts[state.chat.id] = elements.composerInput.value
@@ -1988,6 +2476,15 @@
     })
     elements.sendBtn.addEventListener('click', sendMessage)
     elements.chatInner.addEventListener('click', function (event) {
+      var attachmentButton = event.target.closest('.attachment-image-button, .file-chip[data-attachment-index]')
+      if (attachmentButton) {
+        var attachmentRow = attachmentButton.closest('[data-message-id]')
+        var attachmentMessageId = attachmentRow && attachmentRow.dataset.messageId
+        var attachmentMessage = ((state.chat.detail && state.chat.detail.messages) || []).filter(function (item) { return item.id === attachmentMessageId })[0]
+        var attachment = attachmentMessage && attachmentMessage.attachments && attachmentMessage.attachments[Number(attachmentButton.dataset.attachmentIndex)]
+        if (attachment) openFileViewer(attachmentViewRef(attachment), attachmentButton)
+        return
+      }
       var fileChip = event.target.closest('.file-chip')
       if (fileChip) {
         var row = fileChip.closest('[data-message-id]')

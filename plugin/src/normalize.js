@@ -14,17 +14,58 @@ export function extractContent(content) {
   let images = 0
   let files = 0
   const names = []
+  const attachments = []
   for (const part of contentBlocks(content)) {
     if (part.type === 'text' && typeof part.text === 'string') {
       text += part.text
     } else if (part.type === 'image' || part.type === 'image-ref' || part.type === 'image_ref') {
       images += 1
+      const attachment = normalizeAttachment('image', part)
+      if (attachment) attachments.push(attachment)
     } else if (part.type === 'file' || part.type === 'file-ref' || part.type === 'file_ref') {
       files += 1
-      if (typeof part.name === 'string') names.push(part.name)
+      const attachment = normalizeAttachment('file', part)
+      if (attachment) {
+        attachments.push(attachment)
+        names.push(attachment.name)
+      } else if (typeof part.name === 'string') {
+        names.push(part.name)
+      }
     }
   }
-  return { text: bounded(text), images, files, names }
+  return { text: bounded(text), images, files, names, attachments }
+}
+
+function normalizeAttachment(kind, part) {
+  const source = part.attachment && typeof part.attachment === 'object' ? part.attachment : part
+  const attachmentId = typeof source.attachmentId === 'string' ? source.attachmentId : ''
+  if (!attachmentId) return null
+  const name = typeof source.name === 'string' && source.name ? source.name.slice(0, 300) : ''
+  if (kind === 'image') {
+    const attachment = {
+      type: 'image',
+      attachmentId,
+      mediaType: typeof source.mediaType === 'string' ? source.mediaType : '',
+      bytes: Number(source.bytes) || 0,
+      width: Number(source.width) || 0,
+      height: Number(source.height) || 0,
+    }
+    if (name) attachment.name = name
+    if (source.originalDimensions && typeof source.originalDimensions === 'object') {
+      const dimensions = {
+        width: Number(source.originalDimensions.width) || 0,
+        height: Number(source.originalDimensions.height) || 0,
+      }
+      if (dimensions.width > 0 && dimensions.height > 0) attachment.originalDimensions = dimensions
+    }
+    return attachment
+  }
+  return {
+    type: 'file',
+    attachmentId,
+    name: name || '未命名文件',
+    bytes: Number(source.bytes) || 0,
+  }
 }
 
 export function isHumanUserSource(source) {
@@ -84,6 +125,8 @@ export function normalizeRecords(records) {
         time: Number(event.time) || null,
         role: 'user',
         text: visualText(parts.text, parts.images, parts.files, parts.names),
+        hasText: Boolean(parts.text.trim()),
+        attachments: parts.attachments,
         images: parts.images,
         files: parts.files,
       }
@@ -105,6 +148,8 @@ export function normalizeRecords(records) {
         time: Number(event.time) || null,
         role: 'assistant',
         text: parts.text.trim() || visualText('', parts.images, parts.files, parts.names),
+        hasText: Boolean(parts.text.trim()),
+        attachments: parts.attachments,
         images: parts.images,
         files: parts.files,
       }

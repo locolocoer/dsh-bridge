@@ -295,7 +295,7 @@
       elements.serverName.textContent = state.info.server?.name || '—'
       elements.dshVersion.textContent = state.info.server?.dshVersion ? `v${state.info.server.dshVersion}` : '—'
       elements.stateDir.textContent = state.info.stateDir || '—'
-      elements.bridgeVersion.textContent = state.info.server?.bridgeVersion || '1.1.4'
+      elements.bridgeVersion.textContent = state.info.server?.bridgeVersion || '1.1.5'
       setBadge(true)
     } catch (error) {
       setBadge(false)

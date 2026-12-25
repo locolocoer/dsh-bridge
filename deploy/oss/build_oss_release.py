@@ -32,6 +32,9 @@ SCREENSHOTS = [
     ("13-chat-files.png", "聊天中的文件卡片"),
     ("14-file-text.png", "文件行号预览"),
     ("15-file-image.png", "图片文件预览"),
+    ("16-composer-attachments.png", "输入框待发送的图片与文件"),
+    ("17-sent-attachments.png", "发送后的图片缩略图与文件卡片"),
+    ("18-attachment-preview.png", "会话附件查看器"),
 ]
 
 

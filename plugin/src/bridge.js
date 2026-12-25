@@ -2,9 +2,10 @@ import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
+import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { DeviceStore } from './state.js'
-import { MAX_FILE_BYTES, mimeTypeForFile, scanFileReferences } from './files.js'
+import { MAX_FILE_BYTES, fileKind, mimeTypeForFile, scanFileReferences } from './files.js'
 import {
   activityFrom,
   normalizeRecords,
@@ -59,6 +60,34 @@ const DEFAULT_CONFIG = {
 const LOOPBACK_NAMES = new Set(['127.0.0.1', 'localhost', '::1'])
 const MAX_MESSAGE_CHARS = 100_000
 const FILE_GRANT_TTL_MS = 24 * 60 * 60 * 1000
+const MAX_UPLOAD_BYTES = 100 * 1024 * 1024
+const MAX_IMAGE_UPLOAD_BYTES = 50 * 1024 * 1024
+const MAX_ATTACHMENTS_PER_MESSAGE = 20
+const IMAGE_UPLOAD_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
+
+function uploadName(value) {
+  let name = typeof value === 'string' ? value : ''
+  name = name.replace(/[\u0000-\u001f\u007f]/g, '').replace(/[\\/]+/g, '_').trim()
+  if (name.length > 200) {
+    const ext = path.extname(name).slice(0, 24)
+    name = name.slice(0, 200 - ext.length) + ext
+  }
+  return name || '附件'
+}
+
+async function* limitedUploadChunks(req, maxBytes) {
+  let total = 0
+  for await (const chunk of req) {
+    total += chunk.length
+    if (total > maxBytes) {
+      const error = new Error('file_too_large')
+      error.code = 'file_too_large'
+      error.status = 413
+      throw error
+    }
+    yield chunk
+  }
+}
 
 function nowIso() {
   return new Date().toISOString()
@@ -186,6 +215,10 @@ export class Bridge {
     this.ctx = options.ctx || null
     this.controller = options.controller || this.ctx?.sessionController
     if (!this.controller) throw new Error('dsh-pocket-bridge: sessionController is unavailable')
+    this.fileUploads = options.fileUploads || (typeof this.ctx?.get === 'function' ? this.ctx.get('fileUploads') : null) || this.ctx?.fileUploads || null
+    this.attachments = options.attachments || (typeof this.ctx?.get === 'function' ? this.ctx.get('attachments') : null) || this.ctx?.attachments || null
+    this.maxUploadBytes = Number.isFinite(options.maxUploadBytes) && options.maxUploadBytes > 0 ? options.maxUploadBytes : MAX_UPLOAD_BYTES
+    this.maxImageUploadBytes = Number.isFinite(options.maxImageUploadBytes) && options.maxImageUploadBytes > 0 ? options.maxImageUploadBytes : MAX_IMAGE_UPLOAD_BYTES
 
     const config = options.config && typeof options.config === 'object' ? options.config : {}
     this.config = {
@@ -204,7 +237,7 @@ export class Bridge {
 
     this.packageDir = options.rootDir || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
     this.publicDir = path.join(this.packageDir, 'public')
-    this.version = options.version || '1.1.4'
+    this.version = options.version || '1.1.5'
     this.dshVersion = options.dshVersion || 'unknown'
     this.startedAt = Date.now()
     this.server = null
@@ -217,6 +250,8 @@ export class Bridge {
     this.closed = false
     this.sseClients = new Set()
     this.fileGrants = new Map()
+    this.attachmentGrants = new Map()
+    this.attachmentSecret = crypto.randomBytes(32)
     this.heartbeat = null
     this.changeTimer = null
     this.pendingChanges = new Set()
@@ -559,6 +594,14 @@ export class Bridge {
     }
 
     if (pathname.startsWith('/api/')) {
+      const signedImageMatch = /^\/api\/sessions\/([^/]+)\/attachments\/image$/.exec(pathname)
+      if (signedImageMatch && (method === 'GET' || method === 'HEAD')) {
+        const signedSessionId = this.sessionIdFromPath(signedImageMatch[1])
+        if (signedSessionId && this.verifyAttachmentSignature(url, signedSessionId)) {
+          await this.handleAttachmentRead(req, res, url, signedSessionId, 'image', method)
+          return
+        }
+      }
       const device = this.authenticate(req)
       if (!device) {
         sendJson(res, 401, { error: 'unauthorized', message: '设备尚未配对，或配对凭证已经失效' })
@@ -877,7 +920,7 @@ export class Bridge {
       sendJson(res, 200, {
         device: { id: device.id, name: device.name, createdAt: device.createdAt },
         server: this.serverInfo(),
-        features: { send: true, cancel: true, createSession: true, liveUpdates: true, olderMessages: true, files: true },
+        features: { send: true, cancel: true, createSession: true, liveUpdates: true, olderMessages: true, files: true, uploads: true, attachments: true },
         generatedAt: Date.now(),
       })
       return
@@ -933,6 +976,8 @@ export class Bridge {
     const fileMatch = /^\/api\/sessions\/([^/]+)\/file$/.exec(pathname)
     const messagesMatch = /^\/api\/sessions\/([^/]+)\/messages$/.exec(pathname)
     const cancelMatch = /^\/api\/sessions\/([^/]+)\/cancel$/.exec(pathname)
+    const uploadsMatch = /^\/api\/sessions\/([^/]+)\/uploads$/.exec(pathname)
+    const attachmentMatch = /^\/api\/sessions\/([^/]+)\/attachments\/(image|file)$/.exec(pathname)
 
     if (detailMatch || eventsMatch) {
       if (method !== 'GET') return sendJson(res, 405, { error: 'method_not_allowed' })
@@ -947,6 +992,22 @@ export class Bridge {
       const sessionId = this.sessionIdFromPath(messagesMatch[1])
       if (!sessionId) return sendJson(res, 400, { error: 'bad_session_id', message: '会话标识不正确' })
       await this.handleMessageSend(req, res, sessionId)
+      return
+    }
+
+    if (uploadsMatch) {
+      if (method !== 'POST') return sendJson(res, 405, { error: 'method_not_allowed' })
+      const sessionId = this.sessionIdFromPath(uploadsMatch[1])
+      if (!sessionId) return sendJson(res, 400, { error: 'bad_session_id', message: '会话标识不正确' })
+      await this.handleAttachmentUpload(req, res, url, sessionId)
+      return
+    }
+
+    if (attachmentMatch) {
+      if (method !== 'GET' && method !== 'HEAD') return sendJson(res, 405, { error: 'method_not_allowed' })
+      const sessionId = this.sessionIdFromPath(attachmentMatch[1])
+      if (!sessionId) return sendJson(res, 400, { error: 'bad_session_id', message: '会话标识不正确' })
+      await this.handleAttachmentRead(req, res, url, sessionId, attachmentMatch[2], method)
       return
     }
 
@@ -1024,6 +1085,8 @@ export class Bridge {
     // exposed to the phone. The capability is scoped to the session and expires.
     scanFileReferences(normalized.messages, session.cwd || '')
     this.rememberFileGrants(sessionId, normalized.messages)
+    this.rememberAttachmentGrants(sessionId, normalized.messages)
+    this.decorateAttachments(sessionId, normalized.messages)
     const queue = Array.isArray(state.queue) ? state.queue : []
     const pendingInput = Array.isArray(state.pendingInput) ? state.pendingInput : []
     sendJson(res, 200, {
@@ -1056,6 +1119,85 @@ export class Bridge {
     }
     if (grants.size) this.fileGrants.set(sessionId, grants)
     else this.fileGrants.delete(sessionId)
+  }
+
+  rememberAttachmentGrants(sessionId, messages) {
+    const now = Date.now()
+    const grants = this.attachmentGrants.get(sessionId) || new Map()
+    for (const [attachmentId, grant] of grants) {
+      if (!grant || !Number.isFinite(grant.expiresAt) || grant.expiresAt <= now) grants.delete(attachmentId)
+    }
+    for (const message of messages || []) {
+      for (const attachment of message.attachments || []) {
+        if (!attachment || attachment.type !== 'image' && attachment.type !== 'file') continue
+        if (typeof attachment.attachmentId !== 'string' || !attachment.attachmentId || attachment.attachmentId.length > 300) continue
+        const existing = grants.get(attachment.attachmentId)
+        if (existing && existing.expiresAt > now) continue
+        let ref
+        if (attachment.type === 'image') {
+          ref = {
+            attachmentId: attachment.attachmentId,
+            mediaType: typeof attachment.mediaType === 'string' ? attachment.mediaType : '',
+            bytes: Number(attachment.bytes) || 0,
+            width: Number(attachment.width) || 0,
+            height: Number(attachment.height) || 0,
+          }
+          if (typeof attachment.name === 'string' && attachment.name) ref.name = attachment.name
+          if (attachment.originalDimensions && typeof attachment.originalDimensions === 'object') {
+            ref.originalDimensions = {
+              width: Number(attachment.originalDimensions.width) || 0,
+              height: Number(attachment.originalDimensions.height) || 0,
+            }
+          }
+        } else {
+          ref = {
+            attachmentId: attachment.attachmentId,
+            name: typeof attachment.name === 'string' && attachment.name ? attachment.name : '附件',
+            bytes: Number(attachment.bytes) || 0,
+          }
+        }
+        grants.set(attachment.attachmentId, { type: attachment.type, attachment: ref, expiresAt: now + FILE_GRANT_TTL_MS })
+      }
+    }
+    if (grants.size) this.attachmentGrants.set(sessionId, grants)
+    else this.attachmentGrants.delete(sessionId)
+  }
+
+  decorateAttachments(sessionId, messages) {
+    const grants = this.attachmentGrants.get(sessionId)
+    for (const message of messages || []) {
+      for (const attachment of message.attachments || []) {
+        if (!attachment || typeof attachment !== 'object') continue
+        attachment.kind = attachment.type === 'image' ? 'image' : fileKind(attachment.name || '')
+        if (attachment.type === 'image') {
+          const grant = grants ? grants.get(attachment.attachmentId) : null
+          if (grant) attachment.url = this.attachmentImageUrl(sessionId, attachment.attachmentId, grant.expiresAt)
+        }
+      }
+    }
+  }
+
+  attachmentImageUrl(sessionId, attachmentId, expiresAt) {
+    const signature = crypto.createHmac('sha256', this.attachmentSecret)
+      .update(`${sessionId}\n${attachmentId}\n${expiresAt}`)
+      .digest('base64url')
+    return `/api/sessions/${encodeURIComponent(sessionId)}/attachments/image?attachmentId=${encodeURIComponent(attachmentId)}&expires=${expiresAt}&signature=${encodeURIComponent(signature)}`
+  }
+
+  verifyAttachmentSignature(url, sessionId) {
+    const attachmentId = url.searchParams.get('attachmentId') || ''
+    const rawExpires = url.searchParams.get('expires') || ''
+    const expires = Number(rawExpires)
+    const given = url.searchParams.get('signature') || ''
+    if (!attachmentId || attachmentId.length > 300 || !given || !Number.isSafeInteger(expires)) return false
+    const now = Date.now()
+    if (expires <= now || expires > now + FILE_GRANT_TTL_MS + 60_000) return false
+    const expected = crypto.createHmac('sha256', this.attachmentSecret)
+      .update(`${sessionId}\n${attachmentId}\n${expires}`)
+      .digest('base64url')
+    if (!safeEqual(given, expected)) return false
+    const grant = this.attachmentGrants.get(sessionId)?.get(attachmentId)
+    return Boolean(grant && grant.type === 'image' && grant.expiresAt === expires && grant.expiresAt > now)
   }
 
   handleFileRead(req, res, url, sessionId, method) {
@@ -1110,6 +1252,175 @@ export class Bridge {
     stream.pipe(res)
   }
 
+  async handleAttachmentRead(req, res, url, sessionId, kind, method) {
+    const attachmentId = url.searchParams.get('attachmentId') || ''
+    if (!attachmentId || attachmentId.length > 300) {
+      sendJson(res, 400, { error: 'bad_attachment_id', message: '附件标识不正确' })
+      return
+    }
+    const grant = this.attachmentGrants.get(sessionId)?.get(attachmentId)
+    if (!grant || grant.expiresAt <= Date.now()) {
+      sendJson(res, 403, { error: 'attachment_not_authorized', message: '这个附件未被当前会话授权，请刷新会话后再试' })
+      return
+    }
+    if (grant.type !== kind) {
+      sendJson(res, 404, { error: 'attachment_not_found', message: '附件不存在' })
+      return
+    }
+    const ref = grant.attachment
+    const name = (typeof ref.name === 'string' && ref.name) || (kind === 'image' ? '图片' : '附件')
+    if (kind === 'image') {
+      try {
+        let data
+        if (this.attachments && typeof this.attachments.readImage === 'function') {
+          const stored = await this.attachments.readImage(ref, this.signalFor(this.config.readTimeoutMs))
+          data = stored && stored.data
+        } else if (typeof this.controller.attachment === 'function') {
+          const stored = await this.controller.attachment({ sessionId, attachment: ref })
+          data = Buffer.from(String(stored?.data || ''), 'base64')
+        } else {
+          throw new Error('image attachment service unavailable')
+        }
+        if (!(data instanceof Uint8Array)) throw new Error('image data unavailable')
+        const filename = encodeURIComponent(name).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
+        res.writeHead(200, {
+          'Content-Type': typeof ref.mediaType === 'string' && ref.mediaType ? ref.mediaType : mimeTypeForFile(name),
+          'Content-Length': String(data.byteLength),
+          'Content-Disposition': `inline; filename*=UTF-8''${filename}`,
+          'Cache-Control': 'private, no-store',
+          'X-Content-Type-Options': 'nosniff',
+          'Content-Security-Policy': 'sandbox',
+        })
+        if (method === 'HEAD') res.end()
+        else res.end(Buffer.from(data))
+      } catch (error) {
+        if (res.headersSent) {
+          res.destroy()
+          return
+        }
+        if (error && (error.name === 'AbortError' || error.name === 'TimeoutError')) {
+          sendJson(res, 504, { error: 'timeout', message: '读取附件超时，请稍后重试' })
+          return
+        }
+        this.warn(`attachment image read failed: ${errorText(error)}`)
+        sendJson(res, 500, { error: errorCode(error) || 'attachment_read_failed', message: '读取会话附件失败' })
+      }
+      return
+    }
+    if (!this.attachments || typeof this.attachments.readFileStream !== 'function') {
+      sendJson(res, 503, { error: 'attachments_unavailable', message: '会话附件服务不可用，请重启 DSH 后再试' })
+      return
+    }
+    const bytes = Number(ref.bytes) || 0
+    const filename = encodeURIComponent(name).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
+    res.writeHead(200, {
+      'Content-Type': mimeTypeForFile(name),
+      ...(bytes > 0 ? { 'Content-Length': String(bytes) } : {}),
+      'Content-Disposition': `inline; filename*=UTF-8''${filename}`,
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': 'sandbox',
+    })
+    if (method === 'HEAD') {
+      res.end()
+      return
+    }
+    try {
+      let sent = 0
+      for await (const chunk of this.attachments.readFileStream(ref, this.signalFor(this.config.readTimeoutMs))) {
+        if (res.destroyed) return
+        sent += chunk.length
+        if (bytes > 0 && sent > bytes) throw new Error('attachment size mismatch')
+        if (!res.write(chunk)) await new Promise((resolve) => res.once('drain', resolve))
+      }
+      res.end()
+    } catch (error) {
+      this.warn(`attachment file read failed: ${errorText(error)}`)
+      res.destroy()
+    }
+  }
+
+  async handleAttachmentUpload(req, res, url, sessionId) {
+    if (!this.fileUploads || typeof this.fileUploads.uploadStream !== 'function') {
+      req.resume()
+      sendJson(res, 503, { error: 'uploads_unavailable', message: '附件上传服务不可用，请重启 DSH 后再试' })
+      return
+    }
+    const contentType = String(req.headers['content-type'] || '').split(';', 1)[0].trim().toLowerCase()
+    if (contentType !== 'application/octet-stream') {
+      req.resume()
+      sendJson(res, 415, { error: 'unsupported_media_type', message: '附件上传需要 application/octet-stream' })
+      return
+    }
+    const rawKind = url.searchParams.get('kind')
+    const kind = rawKind === 'image' ? 'image' : rawKind === 'file' || rawKind === null ? 'file' : 'invalid'
+    if (kind === 'invalid') {
+      req.resume()
+      sendJson(res, 400, { error: 'bad_upload_kind', message: '附件类型不正确' })
+      return
+    }
+    const mediaType = (url.searchParams.get('mediaType') || '').trim().toLowerCase()
+    if (kind === 'image' && (!IMAGE_UPLOAD_TYPES.includes(mediaType) || typeof this.fileUploads.uploadImageStream !== 'function')) {
+      req.resume()
+      sendJson(res, 400, { error: 'unsupported_image_type', message: '图片仅支持 PNG、JPEG、WebP 或 GIF' })
+      return
+    }
+    const limit = kind === 'image' ? this.maxImageUploadBytes : this.maxUploadBytes
+    const declared = Number(req.headers['content-length'])
+    if (Number.isFinite(declared) && declared > limit) {
+      req.resume()
+      sendJson(res, 413, { error: 'file_too_large', message: kind === 'image' ? '图片过大，单张最多 50 MB' : '文件过大，单个最多 100 MB' })
+      return
+    }
+    const name = uploadName(url.searchParams.get('name') || '')
+    const controller = new AbortController()
+    const onAborted = () => controller.abort()
+    const onClose = () => { if (!res.writableFinished) controller.abort() }
+    req.on('aborted', onAborted)
+    res.on('close', onClose)
+    try {
+      const data = limitedUploadChunks(req, limit)
+      if (kind === 'image') {
+        const staged = await this.fileUploads.uploadImageStream({ sessionId, data, mediaType, name, signal: controller.signal })
+        const image = staged?.image || {}
+        if (!staged?.receiptId) throw new Error('upload receipt missing')
+        sendJson(res, 200, {
+          ok: true,
+          receiptId: staged.receiptId,
+          upload: {
+            type: 'image',
+            name: typeof image.name === 'string' && image.name ? image.name : name,
+            bytes: Number(image.bytes) || 0,
+            mediaType: typeof image.mediaType === 'string' && image.mediaType ? image.mediaType : mediaType,
+            width: Number(image.width) || 0,
+            height: Number(image.height) || 0,
+          },
+        })
+      } else {
+        const staged = await this.fileUploads.uploadStream({ sessionId, data, name, signal: controller.signal })
+        const file = staged?.file || {}
+        if (!staged?.receiptId) throw new Error('upload receipt missing')
+        sendJson(res, 200, {
+          ok: true,
+          receiptId: staged.receiptId,
+          upload: { type: 'file', name: typeof file.name === 'string' && file.name ? file.name : name, bytes: Number(file.bytes) || 0 },
+        })
+      }
+    } catch (error) {
+      if (res.writableEnded || res.destroyed) return
+      if (error && error.code === 'file_too_large') {
+        sendJson(res, 413, { error: 'file_too_large', message: kind === 'image' ? '图片过大，单张最多 50 MB' : '文件过大，单个最多 100 MB' })
+        return
+      }
+      const status = this.errorStatus(error)
+      if (status >= 500) this.warn(`attachment upload failed: ${errorText(error)}`)
+      sendJson(res, status, { error: errorCode(error) || 'upload_failed', message: status === 500 ? '上传附件失败，请稍后重试' : errorText(error) })
+    } finally {
+      req.off('aborted', onAborted)
+      res.off('close', onClose)
+    }
+  }
+
   async handleMessageSend(req, res, sessionId) {
     let body
     try {
@@ -1118,11 +1429,30 @@ export class Bridge {
       sendJson(res, error.status || 400, { error: error.code || 'bad_request', message: errorText(error) })
       return
     }
-    if (typeof body.text !== 'string' || !body.text.trim()) {
+    const text = typeof body.text === 'string' ? body.text : ''
+    const receipts = []
+    if (body.receipts !== undefined) {
+      if (!Array.isArray(body.receipts)) {
+        sendJson(res, 400, { error: 'bad_receipts', message: '附件凭证格式不正确' })
+        return
+      }
+      for (const rawReceipt of body.receipts) {
+        if (typeof rawReceipt !== 'string' || !/^[A-Za-z0-9_-]{8,100}$/.test(rawReceipt)) {
+          sendJson(res, 400, { error: 'bad_receipts', message: '附件凭证格式不正确，请重新添加附件' })
+          return
+        }
+        if (!receipts.includes(rawReceipt)) receipts.push(rawReceipt)
+      }
+      if (receipts.length > MAX_ATTACHMENTS_PER_MESSAGE) {
+        sendJson(res, 400, { error: 'too_many_attachments', message: `一条消息最多添加 ${MAX_ATTACHMENTS_PER_MESSAGE} 个附件` })
+        return
+      }
+    }
+    if (!text.trim() && !receipts.length) {
       sendJson(res, 400, { error: 'empty_message', message: '消息内容不能为空' })
       return
     }
-    if (body.text.length > MAX_MESSAGE_CHARS) {
+    if (text.length > MAX_MESSAGE_CHARS) {
       sendJson(res, 400, { error: 'message_too_long', message: `消息过长，请控制在 ${MAX_MESSAGE_CHARS} 个字符以内` })
       return
     }
@@ -1136,17 +1466,20 @@ export class Bridge {
         clientTimeZone = body.clientTimeZone
       } catch {}
     }
+    const content = []
+    if (text.trim()) content.push({ type: 'text', text })
+    for (const receiptId of receipts) content.push({ type: 'file', receiptId })
     const request = {
       requestId,
       sessionId,
       mode,
-      content: [{ type: 'text', text: body.text }],
+      content,
       clientTimeZone,
     }
     try {
       const value = await this.controller.prompt(request, this.signalFor(this.config.writeTimeoutMs))
       if (!value?.accepted) throw new Error('prompt was not accepted')
-      sendJson(res, 200, { accepted: true, requestId, mode, sessionId })
+      sendJson(res, 200, { accepted: true, requestId, mode, sessionId, attachmentCount: receipts.length })
     } catch (error) {
       this.respondControllerError(res, error, '消息发送失败，请稍后重试')
     }

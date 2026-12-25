@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { createBridge } from './src/bridge.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-let packageVersion = '1.1.4'
+let packageVersion = '1.1.5'
 try {
   packageVersion = JSON.parse(fs.readFileSync(path.join(here, 'package.json'), 'utf8')).version || packageVersion
 } catch {}
@@ -39,6 +39,8 @@ export function apply(ctx, config = {}) {
     bridge = createBridge({
       ctx,
       controller: ctx.sessionController,
+      fileUploads: typeof ctx.get === 'function' ? ctx.get('fileUploads') : ctx.fileUploads,
+      attachments: typeof ctx.get === 'function' ? ctx.get('attachments') : ctx.attachments,
       config,
       rootDir: here,
       version: packageVersion,

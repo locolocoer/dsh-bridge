@@ -30,8 +30,8 @@ targets:
       base:
         PRODUCT_NAME: DSHPocket
         PRODUCT_BUNDLE_IDENTIFIER: cn.dsh.pocket
-        MARKETING_VERSION: "1.1.4"
-        CURRENT_PROJECT_VERSION: "6"
+        MARKETING_VERSION: "1.1.5"
+        CURRENT_PROJECT_VERSION: "7"
         INFOPLIST_FILE: DSHPocket/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         TARGETED_DEVICE_FAMILY: "1"

@@ -158,7 +158,12 @@
             </button>
             <span id="queueHint" class="queue-hint"></span>
           </div>
+          <div id="composerAttachments" class="composer-attachments" role="list" aria-label="待发送附件" hidden></div>
           <div class="composer-box">
+            <button id="attachBtn" class="attach-btn" type="button" aria-label="添加图片或文件" title="添加图片或文件">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.44 11.05-8.49 8.49a5.5 5.5 0 0 1-7.78-7.78l8.49-8.49a3.5 3.5 0 0 1 4.95 4.95l-8.49 8.49a1.5 1.5 0 0 1-2.12-2.12l7.78-7.78"/></svg>
+            </button>
+            <input id="fileInput" type="file" multiple hidden aria-hidden="true" tabindex="-1">
             <textarea id="composerInput" rows="1" placeholder="发消息给 DSH…" aria-label="消息内容" enterkeyhint="enter" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
             <button id="sendBtn" class="send-btn" type="button" aria-label="发送消息" title="发送消息" disabled>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>

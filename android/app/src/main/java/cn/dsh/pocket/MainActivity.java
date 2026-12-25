@@ -18,6 +18,7 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -47,10 +48,12 @@ public class MainActivity extends Activity {
     private static final String START_URL = "file:///android_asset/www/index.html";
     private static final String ASSET_PREFIX = "file:///android_asset/www/";
     private static final String BRIDGE_NAME = "DSHPocket";
+    private static final int FILE_CHOOSER_REQUEST_CODE = 4301;
 
     private WebView webView;
     private boolean pageReady = false;
     private String pendingLink = null;
+    private ValueCallback<Uri[]> pendingFileChooserCallback = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -110,11 +113,49 @@ public class MainActivity extends Activity {
         settings.setAllowContentAccess(false);
         settings.setAllowFileAccessFromFileURLs(true);
         settings.setAllowUniversalAccessFromFileURLs(true);
-        settings.setUserAgentString(settings.getUserAgentString() + " DSHPocketAndroid/1.1.4");
+        settings.setUserAgentString(settings.getUserAgentString() + " DSHPocketAndroid/1.1.5");
 
         target.addJavascriptInterface(new Bridge(), BRIDGE_NAME);
         target.setWebViewClient(new AppWebViewClient());
-        target.setWebChromeClient(new WebChromeClient());
+        target.setWebChromeClient(new AppWebChromeClient());
+    }
+
+    private final class AppWebChromeClient extends WebChromeClient {
+        @Override
+        public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> filePathCallback, FileChooserParams fileChooserParams) {
+            if (pendingFileChooserCallback != null) {
+                pendingFileChooserCallback.onReceiveValue(null);
+                pendingFileChooserCallback = null;
+            }
+            pendingFileChooserCallback = filePathCallback;
+            Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("*/*");
+            intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            try {
+                startActivityForResult(Intent.createChooser(intent, "选择图片或文件"), FILE_CHOOSER_REQUEST_CODE);
+                return true;
+            } catch (ActivityNotFoundException error) {
+                pendingFileChooserCallback = null;
+                return false;
+            }
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode != FILE_CHOOSER_REQUEST_CODE) {
+            super.onActivityResult(requestCode, resultCode, data);
+            return;
+        }
+        ValueCallback<Uri[]> callback = pendingFileChooserCallback;
+        pendingFileChooserCallback = null;
+        if (callback == null) return;
+        Uri[] results = null;
+        if (resultCode == Activity.RESULT_OK && data != null) {
+            results = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
+        }
+        callback.onReceiveValue(results);
     }
 
     private String linkFromIntent(Intent intent) {
@@ -330,6 +371,10 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (pendingFileChooserCallback != null) {
+            pendingFileChooserCallback.onReceiveValue(null);
+            pendingFileChooserCallback = null;
+        }
         WebView target = webView;
         webView = null;
         if (target != null) {
