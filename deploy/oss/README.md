@@ -40,8 +40,8 @@ https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.2.2/DSH-Pocket-iOS
 |---|---|---|
 | Android APK | 70,763 | `28644f31e49807d4842d73be37f9e5ba9bc1ffa9a3b12d98b7de80e30187ab44` |
 | iOS 无签名 IPA | 430,200 | `ae5f860c885a8746e75b387a0adc9b3bc4b5e76c48612f02c69f98552bccdc84` |
-| Android ZIP 包装 | 65,941 | `7f1b283cf9714ccd385d5f5e3240ca2296cbdf9d900739ac1034c8bc7c517465` |
-| iOS ZIP 包装 | 429,127 | `b61308a6599a630788dcc2eb2344a3af55d6e7536bc52f3af2307f236895bbbb` |
+| Android ZIP 包装 | 65,941 | `f45334a95df9de10f8399db9e2471473d672b51e09960b73bb3d0129eec96d10` |
+| iOS ZIP 包装 | 429,127 | `183d183dfe61a15f6a49cde0435fb47e544d1c2ba284a40ad6ea7b45f0d9d7e0` |
 
 `software-source.json` 同时提供：
 
@@ -72,7 +72,7 @@ https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.2.2/DSH-Pocket-iOS
 4. 用固定版本 ossutil v1.7.18 上传到 `oss://fryappstore/dsh-pocket/`；
 5. `deploy/oss/verify_oss_release.py` 从公网回读全部 JSON 与 ZIP/IPA/APK，逐项校验大小/SHA-256/ZIP 内文件，以及统一软件源的字段一致性。
 
-发布记录：`oss-v1.2.2` 发布进行中（run id 与回读结果见主 README 验证记录）。仓库 `locolocoer/dsh-bridge` 的 `OSS_ACCESS_KEY_ID` / `OSS_ACCESS_KEY_SECRET` Secrets 已更新为当前有效、可写入 `fryappstore` 的凭据（值不记录在本文件）。
+发布记录：`oss-v1.2.2` 标签的 [run 51771290437](https://github.com/locolocoer/dsh-bridge/actions/runs/51771290437) 全步骤成功，OSS 回读校验全部通过。仓库 `locolocoer/dsh-bridge` 的 `OSS_ACCESS_KEY_ID` / `OSS_ACCESS_KEY_SECRET` Secrets 已更新为当前有效、可写入 `fryappstore` 的凭据（值不记录在本文件）。
 
 本地构建并校验（不联网上传，用临时 HTTP 服务充当 OSS）：
 
