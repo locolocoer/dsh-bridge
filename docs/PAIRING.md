@@ -57,6 +57,6 @@ v1.2.5 为手机原生 App 的配对页新增 **扫码连接**，并修复配对
 ## 验证
 
 - `node tools/tests/pairing.test.mjs`（5 项静态/接线检查）：输入框不再启用 OTP/强制大写；`input` 不再回写、存在 composition/blur 整理；扫码按钮与 `applyPairLinkText` 接线；Android CAMERA/扫描 Activity/ZXing jar/bridge 方法；iOS 相机用途说明、QR 元数据设置与 bridge 方法
-- Android `tools/build-apk.ps1` 构建成功：新增 ZXing jar 后 APK 约 305 KB，`QrScanActivity` 与 `MainActivity` 参与 dex 编译
-- iOS 由 `ios-v1.2.5` GitHub Actions 在 macOS 上编译（Swift 相机代码首次通过该构建验证）
+- Android `tools/build-apk.ps1` 构建成功：新增 ZXing jar 后 APK 305,559 字节，`QrScanActivity` 与 `MainActivity` 参与 dex 编译
+- iOS 由 `ios-v1.2.5` GitHub Actions（run 51787296381）在 macOS 上编译打包成功，Swift 相机代码首次通过该构建验证；IPA 446,749 字节、Bundle 1.2.5 (14)
 - **未在实体 Android/iPhone 上实际打开相机扫码**；本轮环境没有连接摄像头/真机，也没有重新运行 Edge 浏览器自动化。原生代码按 API 文档实现，真机首次使用如遇权限/对焦问题请反馈截图或系统版本
