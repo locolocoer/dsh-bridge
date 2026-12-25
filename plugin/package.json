@@ -1,6 +1,6 @@
 {
   "name": "dsh-pocket-bridge",
-  "version": "1.1.3",
+  "version": "1.1.4",
   "private": true,
   "description": "A private LAN bridge that lets DSH Pocket read sessions and send messages to this local DSH.",
   "type": "module",

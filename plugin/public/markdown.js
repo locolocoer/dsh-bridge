@@ -27,6 +27,23 @@
     text = text.replace(/`([^`\n]+)`/g, function (_match, code) {
       return stash('<code>' + escapeHtml(code) + '</code>')
     })
+    // Local file links are common in DSH answers: [label](<C:/path/file.md#L3-L8>).
+    // Render their label cleanly (never as an external link); the message file
+    // tray below the bubble provides the authenticated, scoped open action.
+    text = text.replace(/!?\[([^\]\n]{1,300})\]\((?:<([^>\n]{1,1000})>|([^)\n]{1,1000}))\)/g, function (match, label, angled, plain) {
+      let dest = String(angled !== undefined ? angled : plain || '').trim()
+      const title = /\s+["'][^"']*["']\s*$/.exec(dest)
+      if (title) dest = dest.slice(0, title.index).trim()
+      if (!dest) return match
+      if (/^https?:\/\//i.test(dest)) {
+        return stash('<a href="' + escapeAttr(dest) + '" rel="noopener noreferrer">' + escapeHtml(label) + '</a>')
+      }
+      if (/^(?:mailto:|tel:|data:|javascript:|\/\/)/i.test(dest)) return match
+      return stash('<span class="md-local-ref">' + escapeHtml(label) + '</span>')
+    })
+    text = text.replace(/<((?:file:\/\/\/|[A-Za-z]:[\\/]|\.{0,2}\/)[^>\n]{1,1000})>/g, function (_match, local) {
+      return stash('<span class="md-local-ref">' + escapeHtml(local.trim()) + '</span>')
+    })
     text = text.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, function (_match, label, url) {
       const href = safeUrl(url)
       return href ? stash('<a href="' + escapeAttr(href) + '" rel="noopener noreferrer">' + escapeHtml(label) + '</a>') : _match

@@ -169,6 +169,23 @@
       </div>
     </section>
 
+    <!-- In-app file viewer (opened from file references inside a conversation) -->
+    <section id="fileViewer" class="file-viewer" role="dialog" aria-modal="true" aria-labelledby="fileViewerTitle" hidden>
+      <header class="file-viewer-bar">
+        <button id="fileViewerCloseBtn" class="round-icon" type="button" aria-label="返回会话">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7"/></svg>
+        </button>
+        <div class="file-viewer-heading">
+          <h2 id="fileViewerTitle" class="file-viewer-title">文件</h2>
+          <p id="fileViewerSub" class="file-viewer-sub"></p>
+        </div>
+        <button id="fileViewerDownloadBtn" class="round-icon" type="button" aria-label="下载文件" title="下载文件" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"/></svg>
+        </button>
+      </header>
+      <div id="fileViewerBody" class="file-viewer-body" aria-live="polite"></div>
+    </section>
+
     <!-- Bottom sheet backdrop -->
     <div id="sheetBackdrop" class="sheet-backdrop" hidden></div>
 

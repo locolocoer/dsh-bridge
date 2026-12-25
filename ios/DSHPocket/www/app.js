@@ -207,6 +207,7 @@
       lastPendingLen: 0,
     },
     ui: { sheet: null, newCwd: '', projects: [], newBusy: false },
+    file: { open: false, ref: null, trigger: null, requestId: 0, loading: false, error: null, blob: null, blobUrl: '', text: '', downloadBusy: false },
     booted: false,
     toastTimer: null,
   }
@@ -225,7 +226,8 @@
       'sheetBackdrop', 'newSheet', 'newSheetCloseBtn', 'newProjectList', 'newProjectNote', 'newCancelBtn',
       'newCreateBtn', 'settingsSheet', 'settingsCloseBtn', 'settingsServerName', 'settingsDeviceName',
       'settingsOnline', 'settingsUrl', 'settingsBridgeVersion', 'settingsDshVersion', 'settingsDeviceId',
-      'disconnectBtn', 'themeControl', 'toast',
+      'disconnectBtn', 'themeControl', 'fileViewer', 'fileViewerCloseBtn', 'fileViewerTitle', 'fileViewerSub',
+      'fileViewerDownloadBtn', 'fileViewerBody', 'toast',
     ].forEach(function (id) { elements[id] = byId(id) })
   }
 
@@ -366,8 +368,46 @@
     }
   }
 
+  async function apiFetchBlob(pathname, options) {
+    options = options || {}
+    if (!state.config) throw makeError('No connection', 'NO_CONFIG')
+    var controller = new AbortController()
+    var timedOut = false
+    var timer = setTimeout(function () { timedOut = true; controller.abort() }, options.timeout || 120000)
+    try {
+      var response = await fetch(state.config.baseUrl + pathname, {
+        method: 'GET',
+        headers: { Authorization: 'Bearer ' + state.config.token },
+        cache: 'no-store',
+        signal: controller.signal,
+      })
+      if (response.status === 401) {
+        handleUnauthorized()
+        throw makeError('Paired device token expired', 'UNAUTHORIZED', { status: 401 })
+      }
+      if (!response.ok) {
+        var data = null
+        try { data = await response.json() } catch (error) {}
+        throw makeError((data && data.message) || ('读取文件失败（' + response.status + '）'), (data && data.error) || ('HTTP_' + response.status), { status: response.status })
+      }
+      setOnline(true)
+      return await response.blob()
+    } catch (error) {
+      if (error && (error.status || error.code === 'UNAUTHORIZED')) throw error
+      if (timedOut) {
+        setOnline(false)
+        throw makeError('读取文件超时，请稍后重试。', 'TIMEOUT', { isNetwork: true })
+      }
+      setOnline(false)
+      throw makeError('读取文件失败，请确认电脑仍在线。', 'NETWORK', { isNetwork: true })
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
   function handleUnauthorized() {
     if (!state.config) return
+    closeFileViewer()
     var lastBase = state.config.baseUrl
     stopEvents()
     state.config = null
@@ -871,6 +911,7 @@
 
   async function openList(options) {
     options = options || {}
+    if (state.file.open) closeFileViewer()
     state.route = { name: 'list' }
     state.chat.id = null
     state.chat.detail = null
@@ -997,7 +1038,7 @@
     elements.settingsServerName.textContent = (config.server && config.server.name) || '我的电脑'
     elements.settingsDeviceName.textContent = '此手机 · ' + ((config.device && config.device.name) || '已配对')
     elements.settingsUrl.textContent = config.baseUrl.replace(/^https?:\/\//, '')
-    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.1.3')
+    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.1.4')
     elements.settingsDshVersion.textContent = 'v' + ((config.server && config.server.dshVersion) || '—')
     elements.settingsDeviceId.textContent = (config.device && config.device.name) || '已配对'
     updateThemeControl()
@@ -1031,6 +1072,7 @@
     if (!state.config) return
     var name = (state.config.server && state.config.server.name) || '这台电脑'
     if (!window.confirm('在这台手机上断开与 “' + name + '” 的连接吗？\n之后需要重新配对才能继续使用。')) return
+    closeFileViewer()
     var lastBase = state.config.baseUrl
     stopEvents()
     state.config = null
@@ -1065,6 +1107,7 @@
   function openChat(id, options) {
     options = options || {}
     if (!state.config || !id) return
+    if (state.file.open) closeFileViewer()
     var fromHistory = Boolean(options.fromHistory)
     if (options.pushHistory && window.history && window.history.pushState) {
       window.history.pushState({ dshpocket: true }, '', '#/session/' + encodeURIComponent(id))
@@ -1157,27 +1200,293 @@
       r: detail.session && detail.session.running,
       h: Boolean(detail.hasMore),
       n: detail.nextBefore,
-      m: (detail.messages || []).map(function (m) { return [m.id, m.seq, m.time, m.text] }),
+      m: (detail.messages || []).map(function (m) { return [m.id, m.seq, m.time, m.text, m.fileRefs || []] }),
     }))
+  }
+
+  /* ---------------- in-app file viewer ---------------- */
+
+  var FILE_KIND_LABELS = { image: '图片', pdf: 'PDF 文档', markdown: 'Markdown 文档', text: '文本文件', audio: '音频', video: '视频', archive: '压缩包', apk: 'Android 安装包', ipa: 'iOS 安装包', installer: '安装程序', other: '文件' }
+  var FILE_PREVIEW_TEXT_LIMIT = 1200 * 1024
+  var FILE_DOWNLOAD_LIMIT = 256 * 1024 * 1024
+
+  function fileKindLabel(kind) { return FILE_KIND_LABELS[kind] || '文件' }
+
+  function formatBytes(bytes) {
+    var value = Number(bytes) || 0
+    if (value < 1024) return value + ' B'
+    if (value < 1024 * 1024) return (value / 1024).toFixed(value < 10240 ? 1 : 0) + ' KB'
+    if (value < 1024 * 1024 * 1024) return (value / 1024 / 1024).toFixed(value < 10485760 ? 1 : 0) + ' MB'
+    return (value / 1024 / 1024 / 1024).toFixed(1) + ' GB'
+  }
+
+  function fileKindIcon(kind) {
+    var glyph = '<path d="M7 3.5h7l4 4V20.5H7z"/><path d="M14 3.5v4h4M9.5 12h5M9.5 15.5h5"/>'
+    if (kind === 'image') glyph = '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.4"/><path d="m5 17 4.5-4.2 3 2.7 2-1.8 3.5 3.3"/>'
+    else if (kind === 'audio') glyph = '<path d="M9 17V6l9-2v11"/><circle cx="7" cy="17" r="2.2"/><circle cx="16" cy="15" r="2.2"/>'
+    else if (kind === 'video') glyph = '<rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="m10 9.3 5.2 2.7-5.2 2.7z"/>'
+    else if (kind === 'archive' || kind === 'apk' || kind === 'ipa' || kind === 'installer') glyph = '<path d="M5 7.5h14v12H5zM4 4.5h16v3H4zM10 11.5h4"/>'
+    else if (kind === 'pdf') glyph = '<path d="M7 3.5h7l4 4V20.5H7z"/><path d="M14 3.5v4h4M9 11.5h6M9 15h3"/>'
+    return '<svg class="file-kind-icon" viewBox="0 0 24 24" aria-hidden="true">' + glyph + '</svg>'
+  }
+
+  function fileMetaLabel(ref) {
+    var parts = [fileKindLabel(ref.kind), formatBytes(ref.size)]
+    if (ref.lineStart) parts.push('L' + ref.lineStart + (ref.lineEnd && ref.lineEnd !== ref.lineStart ? '–L' + ref.lineEnd : ''))
+    return parts.join(' · ')
+  }
+
+  function messageFileTray(message) {
+    var refs = Array.isArray(message.fileRefs) ? message.fileRefs : []
+    if (!refs.length) return ''
+    var html = '<div class="file-tray" role="group" aria-label="消息中的文件">'
+    for (var i = 0; i < refs.length; i += 1) {
+      var ref = refs[i]
+      html += '<button type="button" class="file-chip" data-file-index="' + i + '" aria-label="打开文件：' + esc(ref.name) + '">'
+      html += '<span class="file-chip-icon" aria-hidden="true">' + fileKindIcon(ref.kind) + '</span>'
+      html += '<span class="file-chip-copy"><strong>' + esc(ref.label || ref.name) + '</strong><span>' + esc((ref.label && ref.label !== ref.name ? ref.name + ' · ' : '') + fileMetaLabel(ref)) + '</span></span>'
+      html += '<svg class="file-chip-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>'
+    }
+    return html + '</div>'
+  }
+
+  function fileViewerContent(ref, contentHtml) {
+    return '<p class="file-viewer-path" title="' + esc(ref.path) + '">' + esc(ref.path) + '</p>' + contentHtml
+  }
+
+  function sourceLinesHtml(text, ref) {
+    var lines = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n')
+    var cap = 4000
+    var clipped = lines.length > cap
+    if (clipped) lines = lines.slice(0, cap)
+    var start = Number(ref.lineStart) || 0
+    var end = Number(ref.lineEnd) || start
+    var html = ''
+    for (var i = 0; i < lines.length; i += 1) {
+      var lineNo = i + 1
+      var target = start > 0 && lineNo >= start && lineNo <= end
+      html += '<div class="file-source-line' + (target ? ' is-target' : '') + '"><span class="file-source-no" aria-hidden="true">' + lineNo + '</span><span class="file-source-text">' + esc(lines[i] === '' ? ' ' : lines[i]) + '</span></div>'
+    }
+    if (clipped) html += '<div class="file-source-note">仅显示前 ' + cap + ' 行；完整内容请下载文件。</div>'
+    return html
+  }
+
+  async function renderFilePreview(blob, ref, requestId) {
+    var kind = ref.kind || 'other'
+    var stale = function () { return requestId !== state.file.requestId || !state.file.open }
+    var downloadOk = ref.size <= FILE_DOWNLOAD_LIMIT
+    elements.fileViewerDownloadBtn.hidden = !downloadOk
+    if (stale()) return
+    var url = ''
+    if (kind === 'image') {
+      url = URL.createObjectURL(blob)
+      state.file.blobUrl = url
+      elements.fileViewerBody.innerHTML = fileViewerContent(ref, '<div class="file-image-wrap"><img class="file-image" alt="' + esc(ref.name) + '" src="' + url + '"></div>')
+    } else if (kind === 'pdf') {
+      url = URL.createObjectURL(blob)
+      state.file.blobUrl = url
+      elements.fileViewerBody.innerHTML = fileViewerContent(ref, '<div class="file-pdf-wrap"><iframe class="file-pdf" title="' + esc(ref.name) + '" src="' + url + '"></iframe></div><p class="file-viewer-hint">如果 PDF 没有显示，可以点右上角下载文件到本机。</p>')
+    } else if (kind === 'audio' || kind === 'video') {
+      url = URL.createObjectURL(blob)
+      state.file.blobUrl = url
+      if (kind === 'audio') {
+        elements.fileViewerBody.innerHTML = fileViewerContent(ref, '<div class="file-media-card"><div class="file-large-icon">' + fileKindIcon('audio') + '</div><strong>' + esc(ref.name) + '</strong><audio class="file-audio" controls preload="metadata" src="' + url + '"></audio></div>')
+      } else {
+        elements.fileViewerBody.innerHTML = fileViewerContent(ref, '<video class="file-video" controls playsinline preload="metadata" src="' + url + '"></video>')
+      }
+    } else if (kind === 'markdown' || kind === 'text') {
+      if (blob.size > FILE_PREVIEW_TEXT_LIMIT) {
+        elements.fileViewerBody.innerHTML = fileViewerContent(ref, '<div class="file-not-previewable"><div class="file-large-icon">' + fileKindIcon(kind) + '</div><strong>文件较大，无法直接预览</strong><p>这个文件有 ' + esc(formatBytes(ref.size)) + '，可以点右上角下载到本机，或回到电脑上打开。</p></div>')
+      } else {
+        var text = await blob.text()
+        if (stale()) return
+        state.file.text = text
+        if (kind === 'markdown' && !ref.lineStart) {
+          elements.fileViewerBody.innerHTML = fileViewerContent(ref, '<div class="assistant-card file-document">' + MD.render(text) + '</div>')
+        } else {
+          elements.fileViewerBody.innerHTML = fileViewerContent(ref, '<div class="file-source" tabindex="0" role="region" aria-label="文件内容">' + sourceLinesHtml(text, ref) + '</div>')
+          var targetLine = elements.fileViewerBody.querySelector('.file-source-line.is-target')
+          if (targetLine && targetLine.scrollIntoView) {
+            try { targetLine.scrollIntoView({ block: 'center' }) } catch (error) {}
+          }
+        }
+      }
+    } else {
+      elements.fileViewerBody.innerHTML = fileViewerContent(ref, '<div class="file-not-previewable"><div class="file-large-icon">' + fileKindIcon(kind) + '</div><strong>' + esc(ref.name) + '</strong><p>' + esc(fileKindLabel(kind)) + ' · ' + esc(formatBytes(ref.size)) + '。这个类型暂不支持在手机内预览，可以下载到本机或回到电脑打开。</p></div>')
+    }
+    if (stale()) return
+    elements.fileViewerDownloadBtn.disabled = !downloadOk
+  }
+
+  function openFileViewer(ref, trigger) {
+    if (!ref || !state.config || !state.chat.id) return
+    if (state.file.blobUrl) {
+      try { URL.revokeObjectURL(state.file.blobUrl) } catch (error) {}
+    }
+    state.file.requestId += 1
+    var requestId = state.file.requestId
+    state.file.open = true
+    state.file.ref = ref
+    state.file.trigger = trigger || null
+    state.file.loading = true
+    state.file.error = null
+    state.file.blob = null
+    state.file.blobUrl = ''
+    state.file.text = ''
+    state.file.downloadBusy = false
+    elements.fileViewerTitle.textContent = ref.name || ref.label || '文件'
+    elements.fileViewerSub.textContent = fileMetaLabel(ref)
+    elements.fileViewerDownloadBtn.hidden = false
+    elements.fileViewerDownloadBtn.disabled = true
+    elements.fileViewer.hidden = false
+    elements.fileViewerBody.innerHTML = fileViewerContent(ref, '<div class="file-viewer-loading" role="status"><span class="file-spinner" aria-hidden="true"></span><span>正在读取文件…</span></div>')
+    try { elements.fileViewerCloseBtn.focus({ preventScroll: true }) } catch (error) {}
+    apiFetchBlob('/api/sessions/' + encodeURIComponent(state.chat.id) + '/file?path=' + encodeURIComponent(ref.path), { timeout: 120000 }).then(function (blob) {
+      if (requestId !== state.file.requestId) return
+      state.file.loading = false
+      state.file.blob = blob
+      return renderFilePreview(blob, ref, requestId)
+    }).catch(function (error) {
+      if (requestId !== state.file.requestId) return
+      state.file.loading = false
+      state.file.error = error
+      elements.fileViewerBody.innerHTML = fileViewerContent(ref, '<div class="file-viewer-error" role="alert"><strong>无法读取这个文件</strong><p>' + esc(errorMessage(error)) + '</p><button type="button" class="empty-action" data-file-action="retry">再试一次</button></div>')
+    })
+  }
+
+  function closeFileViewer() {
+    if (!state.file.open) return
+    var trigger = state.file.trigger
+    state.file.requestId += 1
+    if (state.file.blobUrl) {
+      try { URL.revokeObjectURL(state.file.blobUrl) } catch (error) {}
+    }
+    state.file.open = false
+    state.file.ref = null
+    state.file.trigger = null
+    state.file.loading = false
+    state.file.error = null
+    state.file.blob = null
+    state.file.blobUrl = ''
+    state.file.text = ''
+    state.file.downloadBusy = false
+    elements.fileViewer.hidden = true
+    elements.fileViewerBody.innerHTML = ''
+    elements.fileViewerDownloadBtn.hidden = true
+    if (trigger && document.contains(trigger)) {
+      try { trigger.focus({ preventScroll: true }) } catch (error) {}
+    }
+  }
+
+  function triggerFileDownload(blob, name) {
+    try {
+      var url = URL.createObjectURL(blob)
+      var anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = name || 'file'
+      anchor.rel = 'noopener'
+      anchor.style.display = 'none'
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+      setTimeout(function () { try { URL.revokeObjectURL(url) } catch (error) {} }, 60000)
+      showToast('已开始下载：' + (name || '文件'))
+    } catch (error) {
+      showToast('这台设备无法直接下载，请回到电脑打开这个文件。')
+    }
+  }
+
+  function downloadCurrentFile() {
+    var ref = state.file.ref
+    if (!ref || state.file.downloadBusy || ref.size > FILE_DOWNLOAD_LIMIT) return
+    if (window.DSHPocket && typeof window.DSHPocket.shareFile === 'function') {
+      state.file.downloadBusy = true
+      elements.fileViewerDownloadBtn.disabled = true
+      var shareRequestId = state.file.requestId
+      var shareURL = state.config.baseUrl + '/api/sessions/' + encodeURIComponent(state.chat.id) + '/file?path=' + encodeURIComponent(ref.path)
+      var finishShare = function () {
+        if (shareRequestId === state.file.requestId) {
+          state.file.downloadBusy = false
+          elements.fileViewerDownloadBtn.disabled = false
+        }
+      }
+      try {
+        Promise.resolve(window.DSHPocket.shareFile({ url: shareURL, token: state.config.token, filename: ref.name })).then(function (shared) {
+          finishShare()
+          if (shared) showToast('已打开系统分享')
+          else downloadFileToDevice(ref, shareRequestId)
+        }, function () { finishShare(); downloadFileToDevice(ref, shareRequestId) })
+      } catch (error) {
+        finishShare()
+        downloadFileToDevice(ref, shareRequestId)
+      }
+      return
+    }
+    downloadFileToDevice(ref, state.file.requestId)
+  }
+
+  function downloadFileToDevice(ref, requestId) {
+    if (!ref || requestId !== state.file.requestId) return
+    if (state.file.blob) {
+      triggerFileDownload(state.file.blob, ref.name)
+      return
+    }
+    if (state.file.downloadBusy || ref.size > FILE_DOWNLOAD_LIMIT) return
+    state.file.downloadBusy = true
+    elements.fileViewerDownloadBtn.disabled = true
+    apiFetchBlob('/api/sessions/' + encodeURIComponent(state.chat.id) + '/file?path=' + encodeURIComponent(ref.path), { timeout: 120000 }).then(function (blob) {
+      if (requestId !== state.file.requestId) return
+      state.file.blob = blob
+      triggerFileDownload(blob, ref.name)
+    }).catch(function (error) {
+      if (requestId !== state.file.requestId) return
+      showToast(errorMessage(error))
+    }).finally(function () {
+      if (requestId === state.file.requestId) {
+        state.file.downloadBusy = false
+        elements.fileViewerDownloadBtn.disabled = false
+      }
+    })
+  }
+
+  function renderUserText(text) {
+    var source = String(text || '')
+    var output = ''
+    var last = 0
+    var pattern = /!?\[([^\]\n]{1,300})\]\((?:<([^>\n]{1,1000})>|([^)\n]{1,1000}))\)/g
+    var match
+    while ((match = pattern.exec(source))) {
+      output += esc(source.slice(last, match.index))
+      var dest = String(match[2] !== undefined ? match[2] : match[3] || '').trim()
+      var title = /\s+["'][^"']*["']\s*$/.exec(dest)
+      var href = title ? dest.slice(0, title.index).trim() : dest
+      if (/^https?:\/\//i.test(href)) output += '<a href="' + esc(href) + '" rel="noopener noreferrer">' + esc(match[1]) + '</a>'
+      else if (/^(?:mailto:|tel:|data:|javascript:|\/\/)/i.test(href)) output += esc(match[0])
+      else output += '<span class="md-local-ref">' + esc(match[1]) + '</span>'
+      last = match.index + match[0].length
+    }
+    return output + esc(source.slice(last))
   }
 
   function messageHtml(message) {
     if (message.role === 'user') {
       var pending = Boolean(message.pending)
       return [
-        '<div class="msg-row user">',
+        '<div class="msg-row user" data-message-id="' + esc(message.id) + '">',
         '  <div class="user-wrap">',
-        '    <div class="user-bubble' + (pending ? ' is-pending' : '') + '">' + esc(message.text) + '</div>',
+        '    <div class="user-bubble' + (pending ? ' is-pending' : '') + '">' + renderUserText(message.text) + '</div>',
+        messageFileTray(message),
         '    <div class="msg-meta' + (pending ? ' is-pending' : '') + '">' + (pending ? '发送中…' : esc(timeOnly(message.time))) + '</div>',
         '  </div>',
         '</div>',
       ].join('')
     }
     return [
-      '<div class="msg-row assistant">',
+      '<div class="msg-row assistant" data-message-id="' + esc(message.id) + '">',
       '  <div class="assistant-avatar" aria-hidden="true">DSH</div>',
       '  <div class="assistant-wrap">',
       '    <div class="assistant-card">' + MD.render(message.text) + '</div>',
+      messageFileTray(message),
       '    <div class="msg-meta">' + esc(timeOnly(message.time)) + '</div>',
       '  </div>',
       '</div>',
@@ -1552,6 +1861,7 @@
   }
 
   function handleBack() {
+    if (state.file.open) { closeFileViewer(); return true }
     if (state.ui.sheet) { closeSheet(); return true }
     if (state.route.name === 'chat') { chatBack(); return true }
     return false
@@ -1578,6 +1888,12 @@
     })
     elements.newCreateBtn.addEventListener('click', createNewSession)
     elements.disconnectBtn.addEventListener('click', disconnectPhone)
+    elements.fileViewerCloseBtn.addEventListener('click', closeFileViewer)
+    elements.fileViewerDownloadBtn.addEventListener('click', downloadCurrentFile)
+    elements.fileViewerBody.addEventListener('click', function (event) {
+      var action = event.target.closest('[data-file-action]')
+      if (action && action.dataset.fileAction === 'retry' && state.file.ref) openFileViewer(state.file.ref, state.file.trigger)
+    })
     elements.themeControl.addEventListener('click', function (event) {
       var option = event.target.closest('[data-theme-preference]')
       if (!option) return
@@ -1672,6 +1988,15 @@
     })
     elements.sendBtn.addEventListener('click', sendMessage)
     elements.chatInner.addEventListener('click', function (event) {
+      var fileChip = event.target.closest('.file-chip')
+      if (fileChip) {
+        var row = fileChip.closest('[data-message-id]')
+        var messageId = row && row.dataset.messageId
+        var message = ((state.chat.detail && state.chat.detail.messages) || []).filter(function (item) { return item.id === messageId })[0]
+        var ref = message && message.fileRefs && message.fileRefs[Number(fileChip.dataset.fileIndex)]
+        if (ref) openFileViewer(ref, fileChip)
+        return
+      }
       var copyButton = event.target.closest('[data-copy-code]')
       if (copyButton) {
         var block = copyButton.closest('.code-block')
@@ -1707,7 +2032,10 @@
       else if (state.route.name === 'chat' && state.chat.id) loadChat(state.chat.id, { silent: true })
     })
     document.addEventListener('keydown', function (event) {
-      if (event.key === 'Escape' && state.ui.sheet) closeSheet()
+      if (event.key === 'Escape') {
+        if (state.file.open) { closeFileViewer(); return }
+        if (state.ui.sheet) closeSheet()
+      }
     })
   }
 

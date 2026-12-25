@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DeviceStore } from './state.js'
+import { MAX_FILE_BYTES, mimeTypeForFile, scanFileReferences } from './files.js'
 import {
   activityFrom,
   normalizeRecords,
@@ -57,6 +58,7 @@ const DEFAULT_CONFIG = {
 
 const LOOPBACK_NAMES = new Set(['127.0.0.1', 'localhost', '::1'])
 const MAX_MESSAGE_CHARS = 100_000
+const FILE_GRANT_TTL_MS = 24 * 60 * 60 * 1000
 
 function nowIso() {
   return new Date().toISOString()
@@ -202,7 +204,7 @@ export class Bridge {
 
     this.packageDir = options.rootDir || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
     this.publicDir = path.join(this.packageDir, 'public')
-    this.version = options.version || '1.1.3'
+    this.version = options.version || '1.1.4'
     this.dshVersion = options.dshVersion || 'unknown'
     this.startedAt = Date.now()
     this.server = null
@@ -214,6 +216,7 @@ export class Bridge {
     this.adminHost = '127.0.0.1'
     this.closed = false
     this.sseClients = new Set()
+    this.fileGrants = new Map()
     this.heartbeat = null
     this.changeTimer = null
     this.pendingChanges = new Set()
@@ -874,7 +877,7 @@ export class Bridge {
       sendJson(res, 200, {
         device: { id: device.id, name: device.name, createdAt: device.createdAt },
         server: this.serverInfo(),
-        features: { send: true, cancel: true, createSession: true, liveUpdates: true, olderMessages: true },
+        features: { send: true, cancel: true, createSession: true, liveUpdates: true, olderMessages: true, files: true },
         generatedAt: Date.now(),
       })
       return
@@ -927,6 +930,7 @@ export class Bridge {
 
     const eventsMatch = /^\/api\/sessions\/([^/]+)\/events$/.exec(pathname)
     const detailMatch = /^\/api\/sessions\/([^/]+)$/.exec(pathname)
+    const fileMatch = /^\/api\/sessions\/([^/]+)\/file$/.exec(pathname)
     const messagesMatch = /^\/api\/sessions\/([^/]+)\/messages$/.exec(pathname)
     const cancelMatch = /^\/api\/sessions\/([^/]+)\/cancel$/.exec(pathname)
 
@@ -943,6 +947,14 @@ export class Bridge {
       const sessionId = this.sessionIdFromPath(messagesMatch[1])
       if (!sessionId) return sendJson(res, 400, { error: 'bad_session_id', message: '会话标识不正确' })
       await this.handleMessageSend(req, res, sessionId)
+      return
+    }
+
+    if (fileMatch) {
+      if (method !== 'GET' && method !== 'HEAD') return sendJson(res, 405, { error: 'method_not_allowed' })
+      const sessionId = this.sessionIdFromPath(fileMatch[1])
+      if (!sessionId) return sendJson(res, 400, { error: 'bad_session_id', message: '会话标识不正确' })
+      this.handleFileRead(req, res, url, sessionId, method)
       return
     }
 
@@ -1008,6 +1020,10 @@ export class Bridge {
     }
     const session = summaryView(rawSummary, normalized.preview || this.store.getPreview(sessionId))
     if (normalized.preview) this.store.setPreview(sessionId, normalized.preview)
+    // Only files that actually occur in this session's visible transcript are
+    // exposed to the phone. The capability is scoped to the session and expires.
+    scanFileReferences(normalized.messages, session.cwd || '')
+    this.rememberFileGrants(sessionId, normalized.messages)
     const queue = Array.isArray(state.queue) ? state.queue : []
     const pendingInput = Array.isArray(state.pendingInput) ? state.pendingInput : []
     sendJson(res, 200, {
@@ -1027,6 +1043,71 @@ export class Bridge {
       activity: activityFrom(state, normalized),
       generatedAt: Date.now(),
     })
+  }
+
+  rememberFileGrants(sessionId, messages) {
+    const now = Date.now()
+    const grants = this.fileGrants.get(sessionId) || new Map()
+    for (const [filePath, expiresAt] of grants) {
+      if (expiresAt <= now) grants.delete(filePath)
+    }
+    for (const message of messages || []) {
+      for (const ref of message.fileRefs || []) grants.set(ref.path, now + FILE_GRANT_TTL_MS)
+    }
+    if (grants.size) this.fileGrants.set(sessionId, grants)
+    else this.fileGrants.delete(sessionId)
+  }
+
+  handleFileRead(req, res, url, sessionId, method) {
+    const rawPath = url.searchParams.get('path') || ''
+    if (!rawPath || rawPath.length > 4096) {
+      sendJson(res, 400, { error: 'bad_file_path', message: '文件路径不正确' })
+      return
+    }
+    let canonical
+    try {
+      canonical = typeof fs.realpathSync.native === 'function' ? fs.realpathSync.native(rawPath) : fs.realpathSync(rawPath)
+    } catch {
+      sendJson(res, 404, { error: 'file_not_found', message: '文件不存在或已被移走' })
+      return
+    }
+    const grants = this.fileGrants.get(sessionId)
+    const expiresAt = grants ? grants.get(canonical) : 0
+    if (!expiresAt || expiresAt <= Date.now()) {
+      sendJson(res, 403, { error: 'file_not_authorized', message: '这个文件未被当前会话授权，请刷新会话后再试' })
+      return
+    }
+    let stat
+    try {
+      stat = fs.statSync(canonical)
+    } catch {
+      sendJson(res, 404, { error: 'file_not_found', message: '文件不存在或已被移走' })
+      return
+    }
+    if (!stat.isFile()) {
+      sendJson(res, 404, { error: 'file_not_found', message: '这不是一个文件' })
+      return
+    }
+    if (stat.size > MAX_FILE_BYTES) {
+      sendJson(res, 413, { error: 'file_too_large', message: '文件过大，手机端暂不读取' })
+      return
+    }
+    const filename = encodeURIComponent(path.basename(canonical)).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
+    res.writeHead(200, {
+      'Content-Type': mimeTypeForFile(canonical),
+      'Content-Length': String(stat.size),
+      'Content-Disposition': `inline; filename*=UTF-8''${filename}`,
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': 'sandbox',
+    })
+    if (method === 'HEAD') {
+      res.end()
+      return
+    }
+    const stream = fs.createReadStream(canonical)
+    stream.on('error', () => res.destroy())
+    stream.pipe(res)
   }
 
   async handleMessageSend(req, res, sessionId) {

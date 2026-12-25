@@ -29,6 +29,9 @@ SCREENSHOTS = [
     ("10-workspaces.png", "按工作区划分会话"),
     ("11-settings-dark.png", "深色外观设置"),
     ("12-sessions-dark.png", "深色会话列表"),
+    ("13-chat-files.png", "聊天中的文件卡片"),
+    ("14-file-text.png", "文件行号预览"),
+    ("15-file-image.png", "图片文件预览"),
 ]
 
 

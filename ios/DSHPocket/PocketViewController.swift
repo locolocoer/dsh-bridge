@@ -159,6 +159,14 @@ final class PocketViewController: UIViewController, WKScriptMessageHandler, WKNa
             },
             copyText: function (text) {
               return invoke('copyText', { text: String(text == null ? '' : text) });
+            },
+            shareFile: function (options) {
+              options = options || {};
+              return invoke('shareFile', {
+                url: String(options.url == null ? '' : options.url),
+                token: String(options.token == null ? '' : options.token),
+                filename: String(options.filename == null ? '' : options.filename)
+              });
             }
           };
         })();
@@ -184,6 +192,49 @@ final class PocketViewController: UIViewController, WKScriptMessageHandler, WKNa
             let text = body["text"] as? String ?? ""
             UIPasteboard.general.string = text
             resolve(requestId, true, in: webView)
+        case "shareFile":
+            let rawURL = body["url"] as? String ?? ""
+            let token = body["token"] as? String ?? ""
+            let filename = body["filename"] as? String ?? "file"
+            guard let url = URL(string: rawURL),
+                  let scheme = url.scheme?.lowercased(),
+                  scheme == "http" || scheme == "https" else {
+                resolve(requestId, false, in: webView)
+                return
+            }
+            var request = URLRequest(url: url)
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            URLSession.shared.downloadTask(with: request) { [weak self] temporaryURL, response, error in
+                DispatchQueue.main.async {
+                    guard let self = self, let activeWebView = self.webView else { return }
+                    guard error == nil,
+                          let temporaryURL = temporaryURL,
+                          let http = response as? HTTPURLResponse,
+                          (200..<300).contains(http.statusCode) else {
+                        self.resolve(requestId, false, in: activeWebView)
+                        return
+                    }
+                    let safeName = (filename as NSString).lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let destination = FileManager.default.temporaryDirectory.appendingPathComponent(safeName.isEmpty ? "DSH-Pocket-file" : safeName)
+                    do {
+                        try? FileManager.default.removeItem(at: destination)
+                        try FileManager.default.moveItem(at: temporaryURL, to: destination)
+                    } catch {
+                        self.resolve(requestId, false, in: activeWebView)
+                        return
+                    }
+                    let share = UIActivityViewController(activityItems: [destination], applicationActivities: nil)
+                    if let popover = share.popoverPresentationController {
+                        popover.sourceView = self.view
+                        popover.sourceRect = CGRect(x: self.view.bounds.midX, y: self.view.bounds.midY, width: 1, height: 1)
+                        popover.permittedArrowDirections = []
+                    }
+                    self.present(share, animated: true) {
+                        self.resolve(requestId, true, in: activeWebView)
+                    }
+                }
+            }.resume()
         default:
             resolve(requestId, NSNull(), in: webView)
         }

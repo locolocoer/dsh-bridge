@@ -431,6 +431,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visib
 .msg-row.user .user-wrap { display: flex; flex-direction: column; align-items: flex-end; max-width: 85%; }
 .user-bubble { padding: .625rem .9375rem .6875rem; border-radius: 1.125rem 1.125rem .375rem 1.125rem; background: var(--accent-strong); color: var(--on-accent); font-size: 1rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .user-bubble.is-pending { opacity: .72; }
+.user-bubble a { color: var(--on-accent); text-decoration: underline; text-underline-offset: .15em; }
+.user-bubble .md-local-ref { font-weight: 600; }
 .msg-meta { margin: .25rem .1875rem 0; color: var(--text-3); font-size: .6875rem; line-height: 1.4; font-variant-numeric: tabular-nums; }
 .msg-meta.is-pending { color: var(--running); }
 .assistant-card > :first-child { margin-top: 0; }
@@ -495,6 +497,56 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visib
 .send-btn.is-loading svg { display: none; }
 .send-btn.is-loading::after { content: ""; width: .9375rem; height: .9375rem; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: spin .85s linear infinite; }
 .composer-foot { margin: .375rem 0 0; color: var(--text-3); font-size: .6875rem; line-height: 1.4; text-align: center; }
+
+/* ---------- Files in chat + in-app viewer ---------- */
+.md-local-ref { color: inherit; font-weight: 500; }
+.file-tray { display: flex; flex-direction: column; width: 100%; margin-top: .5rem; overflow: hidden; border: 1px solid var(--border); border-radius: .875rem; background: var(--surface); }
+.msg-row.user .file-tray { margin-top: .375rem; }
+.file-chip { display: flex; align-items: center; gap: .625rem; width: 100%; min-height: 3.25rem; padding: .5rem .625rem; border: 0; border-radius: 0; background: var(--surface); text-align: left; transition: background .15s ease; }
+.file-chip + .file-chip { border-top: 1px solid var(--separator); }
+.file-chip:active { background: var(--fill); }
+.file-chip-icon { flex: 0 0 auto; display: grid; place-items: center; width: 2.125rem; height: 2.125rem; border-radius: .625rem; background: var(--accent-soft); color: var(--accent); }
+.file-kind-icon { width: 1.1875rem; height: 1.1875rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.file-chip-copy { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: .125rem; }
+.file-chip-copy strong { overflow: hidden; color: var(--text); font-size: .9375rem; font-weight: 600; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.file-chip-copy span { overflow: hidden; color: var(--text-3); font-size: .75rem; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
+.file-chip-chevron { flex: 0 0 auto; width: .875rem; height: .875rem; fill: none; stroke: var(--text-3); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: .75; }
+.file-viewer { position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; background: var(--bg); }
+.file-viewer-bar { flex: 0 0 auto; display: flex; align-items: center; gap: .375rem; padding: calc(.25rem + env(safe-area-inset-top)) .75rem .25rem; border-bottom: 1px solid var(--separator); background: var(--bg); }
+.file-viewer-heading { flex: 1 1 auto; min-width: 0; }
+.file-viewer-title { margin: 0; overflow: hidden; color: var(--text); font-family: var(--font-display); font-size: 1.0625rem; font-weight: 600; line-height: 1.35; letter-spacing: -.01em; text-overflow: ellipsis; white-space: nowrap; }
+.file-viewer-sub { margin: .0625rem 0 0; overflow: hidden; color: var(--text-3); font-size: .75rem; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
+.file-viewer-body { display: flex; flex: 1 1 auto; flex-direction: column; align-items: stretch; min-height: 0; padding: .75rem 1rem calc(1.5rem + env(safe-area-inset-bottom)); overflow: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; background: var(--bg); scrollbar-width: none; }
+.file-viewer-body::-webkit-scrollbar { display: none; }
+.file-viewer-body > * { width: 100%; max-width: 45rem; margin-left: auto; margin-right: auto; }
+.file-viewer-path { margin: 0 0 .625rem; overflow: hidden; color: var(--text-3); font: .6875rem/1.4 var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
+.file-viewer-loading { display: flex; flex-direction: column; align-items: center; gap: .75rem; padding: 3rem 1rem; color: var(--text-3); font-size: .875rem; }
+.file-spinner { width: 1.5rem; height: 1.5rem; border: 2px solid var(--fill-2); border-top-color: var(--accent); border-radius: 50%; animation: spin .85s linear infinite; }
+.file-viewer-error { display: flex; flex-direction: column; align-items: center; gap: .5rem; padding: 2rem 1rem; text-align: center; }
+.file-viewer-error strong { color: var(--text); font-size: 1.0625rem; font-weight: 650; }
+.file-viewer-error p { margin: 0 0 .5rem; color: var(--text-2); font-size: .9375rem; line-height: 1.5; }
+.file-image-wrap { display: flex; align-items: center; justify-content: center; padding: .75rem; border: 1px solid var(--border); border-radius: 1rem; background: var(--surface); }
+.file-image { display: block; max-width: 100%; height: auto; border-radius: .5rem; }
+.file-pdf-wrap { height: calc(100dvh - 10rem); min-height: 24rem; overflow: hidden; border: 1px solid var(--border); border-radius: 1rem; background: var(--surface); }
+.file-pdf { display: block; width: 100%; height: 100%; border: 0; }
+.file-viewer-hint { margin: .5rem 0 0; color: var(--text-3); font-size: .75rem; line-height: 1.45; text-align: center; }
+.file-document { width: 100%; max-width: 100%; padding: 1rem; border: 1px solid var(--border); border-radius: 1rem; background: var(--surface); font-size: 1rem; line-height: 1.55; overflow-wrap: anywhere; }
+.file-source { width: 100%; max-width: 100%; padding: .75rem 0; overflow: auto; border: 1px solid var(--border); border-radius: 1rem; background: var(--code-bg); color: var(--code-text); font: .8125rem/1.6 var(--font-mono); scrollbar-width: none; }
+.file-source::-webkit-scrollbar { display: none; }
+.file-source-line { display: flex; min-width: max-content; padding: 0 .75rem; }
+.file-source-line.is-target { background: var(--accent-soft); }
+.file-source-no { flex: 0 0 auto; width: 2.75rem; padding-right: .75rem; color: var(--code-muted); font-variant-numeric: tabular-nums; text-align: right; user-select: none; }
+.file-source-text { white-space: pre; }
+.file-source-note { padding: .5rem .75rem 0; color: var(--code-muted); white-space: normal; }
+.file-media-card { display: flex; flex-direction: column; align-items: center; gap: .75rem; padding: 1.25rem; border: 1px solid var(--border); border-radius: 1rem; background: var(--surface); text-align: center; }
+.file-media-card strong { color: var(--text); font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }
+.file-large-icon { display: grid; place-items: center; width: 3.5rem; height: 3.5rem; border-radius: 1rem; background: var(--accent-soft); color: var(--accent); }
+.file-large-icon svg { width: 1.75rem; height: 1.75rem; }
+.file-audio { width: 100%; max-width: 24rem; }
+.file-video { display: block; width: 100%; max-height: calc(100dvh - 10rem); border: 1px solid var(--border); border-radius: 1rem; background: var(--surface-3); }
+.file-not-previewable { display: flex; flex-direction: column; align-items: center; gap: .5rem; padding: 2rem 1rem; border: 1px solid var(--border); border-radius: 1rem; background: var(--surface); text-align: center; }
+.file-not-previewable strong { color: var(--text); font-size: 1.0625rem; font-weight: 650; overflow-wrap: anywhere; }
+.file-not-previewable p { margin: 0; max-width: 24rem; color: var(--text-2); font-size: .9375rem; line-height: 1.5; }
 
 /* ---------- Sheets ---------- */
 .sheet-backdrop { position: fixed; inset: 0; z-index: 40; background: var(--backdrop); animation: fadeIn .2s ease; }
@@ -573,6 +625,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visib
   .round-icon:hover, .sheet-close:hover { background: var(--fill); }
   .workspace-head:hover { background: var(--fill); }
   .session-card:hover { background: var(--surface-2); }
+  .file-chip:hover { background: var(--surface-2); }
   .filter-chip:not(.is-active):hover, .theme-option:not(.is-active):hover { color: var(--text); }
   .primary-btn:hover, .new-chat-btn:hover, .send-btn:not(:disabled):hover { opacity: .9; }
   .project-option:hover { border-color: var(--border-strong); }
