@@ -160,6 +160,11 @@ final class PocketViewController: UIViewController, WKScriptMessageHandler, WKNa
             copyText: function (text) {
               return invoke('copyText', { text: String(text == null ? '' : text) });
             },
+            scanPairCode: function () {
+              return invoke('scanPairCode', {}).then(function (value) {
+                return value ? String(value) : '';
+              });
+            },
             shareFile: function (options) {
               options = options || {};
               return invoke('shareFile', {
@@ -192,6 +197,18 @@ final class PocketViewController: UIViewController, WKScriptMessageHandler, WKNa
             let text = body["text"] as? String ?? ""
             UIPasteboard.general.string = text
             resolve(requestId, true, in: webView)
+        case "scanPairCode":
+            guard presentedViewController == nil else {
+                resolve(requestId, "", in: webView)
+                return
+            }
+            let scanner = QRScanViewController()
+            scanner.modalPresentationStyle = .fullScreen
+            scanner.onResult = { [weak self] value in
+                guard let self = self else { return }
+                self.resolve(requestId, value ?? "", in: webView)
+            }
+            present(scanner, animated: true)
         case "shareFile":
             let rawURL = body["url"] as? String ?? ""
             let token = body["token"] as? String ?? ""

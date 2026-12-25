@@ -45,7 +45,7 @@
             <label for="pairCodeInput">一次性配对码 <span class="field-hint-inline">· 在电脑的配对中心查看</span></label>
             <div class="input-shell is-code">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 11V7.5a3.5 3.5 0 0 1 7 0V11"/><rect x="5" y="11" width="14" height="9.2" rx="2.6"/><path d="M12 14.6v2"/></svg>
-              <input id="pairCodeInput" name="code" type="text" inputmode="text" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="12" placeholder="ABCD-EFGH" aria-describedby="connectError">
+              <input id="pairCodeInput" name="code" type="text" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="20" placeholder="ABCD-EFGH" aria-describedby="connectError">
             </div>
           </div>
           <div id="connectError" class="form-error" role="alert" hidden></div>
@@ -54,6 +54,11 @@
             <span class="btn-orb" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></svg></span>
           </button>
         </form>
+
+        <button id="scanCodeBtn" class="scan-btn" type="button" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><rect x="8" y="8" width="3" height="3" rx=".5"/><rect x="13" y="8" width="3" height="3" rx=".5"/><rect x="8" y="13" width="3" height="3" rx=".5"/><path d="M13.5 13.5h3v3h-3zM16.8 16.8h.2v.2h-.2z"/></svg>
+          扫码连接
+        </button>
 
         <button id="importLinkBtn" class="import-btn" type="button">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13.8a4 4 0 0 0 5.66 0l2.6-2.6a4 4 0 0 0-5.66-5.66l-1.2 1.2M14 10.2a4 4 0 0 0-5.66 0l-2.6 2.6a4 4 0 0 0 5.66 5.66l1.2-1.2"/></svg>
@@ -64,7 +69,7 @@
           <div class="help-num">01</div>
           <div>
             <strong>先在电脑上打开配对中心</strong>
-            <p>在这台电脑的浏览器访问 <code>http://127.0.0.1:47822/pair</code>，扫描页面上的二维码，或把地址和配对码填到上面。</p>
+            <p>在这台电脑的浏览器访问 <code>http://127.0.0.1:47822/pair</code>，点“扫码连接”扫描页面上的二维码，或把地址和配对码填到上面。</p>
           </div>
         </div>
         <p class="connect-privacy">

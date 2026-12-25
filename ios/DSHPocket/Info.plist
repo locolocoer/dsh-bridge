@@ -75,5 +75,7 @@
     </dict>
     <key>NSLocalNetworkUsageDescription</key>
     <string>DSH Pocket 需要访问你的局域网，以连接这台电脑上运行的 DSH 桥接服务。</string>
+    <key>NSCameraUsageDescription</key>
+    <string>DSH Pocket 需要使用相机扫描电脑配对中心上的二维码来连接你的 DSH。</string>
 </dict>
 </plist>

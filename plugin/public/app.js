@@ -206,7 +206,7 @@
       sendMode: 'queue', sendBusy: false, fromList: false, lastFetch: 0, awaitingSendSince: 0,
       lastPendingLen: 0, uploadDrafts: [], uploadInFlight: [],
     },
-    ui: { sheet: null, newCwd: '', projects: [], newBusy: false },
+    ui: { sheet: null, newCwd: '', projects: [], newBusy: false, scanBusy: false },
     file: { open: false, ref: null, trigger: null, requestId: 0, loading: false, error: null, blob: null, blobUrl: '', text: '', downloadBusy: false },
     permissions: { sessionId: null, catalog: null, current: '', loading: false, error: null, pendingPreset: null, busy: false },
     approvals: [], approvalsAt: 0, approvalsFetchPromise: null, approvalBusy: false,
@@ -221,7 +221,7 @@
   function setupElements() {
     ;[
       'app', 'boot', 'connectView', 'connectForm', 'serverUrlInput', 'pairCodeInput', 'connectError',
-      'connectSubmit', 'connectSubmitText', 'importLinkBtn', 'listView', 'serverChip', 'serverChipText',
+      'connectSubmit', 'connectSubmitText', 'importLinkBtn', 'scanCodeBtn', 'listView', 'serverChip', 'serverChipText',
       'settingsBtn', 'listKicker', 'newSessionBtn', 'runSummary', 'refreshListBtn', 'searchInput',
       'clearSearchBtn', 'filterRow', 'countAll', 'countRunning', 'listBanner', 'listBannerText', 'listBannerBtn',
       'approvalListBanner', 'approvalListBannerText',
@@ -583,6 +583,42 @@
     elements.connectError.textContent = ''
     setConnectBusy(false)
     updateConnectionUi()
+    updateScanButton()
+  }
+
+  function canScanPairCode() {
+    return Boolean(window.DSHPocket && typeof window.DSHPocket.scanPairCode === 'function')
+  }
+
+  function updateScanButton() {
+    if (!elements.scanCodeBtn) return
+    elements.scanCodeBtn.hidden = !canScanPairCode()
+    elements.scanCodeBtn.disabled = Boolean(state.ui.scanBusy)
+  }
+
+  function startPairingScan() {
+    if (state.ui.scanBusy || !canScanPairCode()) return
+    state.ui.scanBusy = true
+    updateScanButton()
+    Promise.resolve().then(function () {
+      return window.DSHPocket.scanPairCode()
+    }).then(function (value) {
+      state.ui.scanBusy = false
+      updateScanButton()
+      if (state.route.name !== 'connect') return
+      var text = typeof value === 'string' ? value.trim() : ''
+      if (!text) return
+      var parsed = parsePairLink(text)
+      if (!parsed || !parsed.baseUrl) {
+        showConnectError('没有识别到 DSH Pocket 配对二维码，请扫描电脑配对中心上的二维码。')
+        return
+      }
+      applyPairLinkText(text)
+    }).catch(function () {
+      state.ui.scanBusy = false
+      updateScanButton()
+      if (state.route.name === 'connect') showConnectError('无法打开扫码，请允许使用相机后重试。')
+    })
   }
 
   function setConnectBusy(busy) {
@@ -1260,7 +1296,7 @@
   function openModelSheet() {
     if (!state.config || !state.chat.id) return
     if (!supportsModels()) {
-      showToast('电脑端 DSH 需要重启并更新到 v1.2.4 后才能切换模型。')
+      showToast('电脑端 DSH 需要重启并更新到 v1.2.5 后才能切换模型。')
       return
     }
     openSheet('model')
@@ -1269,7 +1305,7 @@
   function openEffortSheet() {
     if (!state.config || !state.chat.id) return
     if (!supportsModels()) {
-      showToast('电脑端 DSH 需要重启并更新到 v1.2.4 后才能切换推理等级。')
+      showToast('电脑端 DSH 需要重启并更新到 v1.2.5 后才能切换推理等级。')
       return
     }
     var info = selectedModelForChat()
@@ -1400,7 +1436,7 @@
     if (!supported) {
       elements.quotaAccountName.textContent = '额度'
       elements.quotaAccountMeta.textContent = '需要重启并更新 DSH'
-      elements.quotaNote.textContent = '电脑端 DSH 需要完全退出并重新打开到 v1.2.4 后才能读取账号额度。'
+      elements.quotaNote.textContent = '电脑端 DSH 需要完全退出并重新打开到 v1.2.5 后才能读取账号额度。'
       return
     }
     if (!q.data) {
@@ -1480,7 +1516,7 @@
     elements.settingsServerName.textContent = (config.server && config.server.name) || '我的电脑'
     elements.settingsDeviceName.textContent = '此手机 · ' + ((config.device && config.device.name) || '已配对')
     elements.settingsUrl.textContent = config.baseUrl.replace(/^https?:\/\//, '')
-    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.2.4')
+    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.2.5')
     elements.settingsDshVersion.textContent = 'v' + ((config.server && config.server.dshVersion) || '—')
     elements.settingsDeviceId.textContent = (config.device && config.device.name) || '已配对'
     updateThemeControl()
@@ -3131,10 +3167,25 @@
 
   function bindEvents() {
     elements.connectForm.addEventListener('submit', onConnectSubmit)
-    elements.pairCodeInput.addEventListener('input', function () {
+    var pairCodeComposing = false
+    function formatPairCodeField() {
+      if (pairCodeComposing) return
       var formatted = formatCode(elements.pairCodeInput.value)
       if (elements.pairCodeInput.value !== formatted) elements.pairCodeInput.value = formatted
+    }
+    // Never rewrite value during input/IME composition: iOS/Android keyboards can
+    // replay the committed text when the field is mutated mid-composition, which
+    // showed up as one key press producing two letters. Normalize on blur and
+    // after composition ends; submit still uses normalizeCode().
+    elements.pairCodeInput.addEventListener('compositionstart', function () {
+      pairCodeComposing = true
     })
+    elements.pairCodeInput.addEventListener('compositionend', function () {
+      pairCodeComposing = false
+      formatPairCodeField()
+    })
+    elements.pairCodeInput.addEventListener('blur', formatPairCodeField)
+    elements.scanCodeBtn.addEventListener('click', startPairingScan)
     elements.importLinkBtn.addEventListener('click', importFromClipboard)
     elements.settingsBtn.addEventListener('click', function () { openSheet('settings') })
     elements.settingsCloseBtn.addEventListener('click', function () { closeSheet() })

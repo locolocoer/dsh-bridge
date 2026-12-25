@@ -258,6 +258,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visib
 }
 .import-btn svg { width: 1.125rem; height: 1.125rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .import-btn:active { background: var(--accent-soft); }
+.scan-btn { display: flex; align-items: center; justify-content: center; gap: .5rem; width: 100%; min-height: 3rem; margin: .75rem 0 0; padding: 0 .875rem; border: 1px solid var(--border); border-radius: .875rem; background: var(--surface); color: var(--accent); font-size: .9375rem; font-weight: 600; }
+.scan-btn svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.scan-btn:active { background: var(--accent-soft); }
+.scan-btn:disabled { opacity: .55; }
 .connect-help {
   display: flex; gap: .75rem; margin-top: 1rem; padding: 1rem;
   border: 1px solid var(--border); border-radius: 1rem; background: var(--surface);

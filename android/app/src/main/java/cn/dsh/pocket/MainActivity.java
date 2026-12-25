@@ -49,11 +49,14 @@ public class MainActivity extends Activity {
     private static final String ASSET_PREFIX = "file:///android_asset/www/";
     private static final String BRIDGE_NAME = "DSHPocket";
     private static final int FILE_CHOOSER_REQUEST_CODE = 4301;
+    private static final int QR_SCAN_REQUEST_CODE = 4302;
 
     private WebView webView;
     private boolean pageReady = false;
     private String pendingLink = null;
     private ValueCallback<Uri[]> pendingFileChooserCallback = null;
+    private CountDownLatch pendingScanLatch = null;
+    private final AtomicReference<String> pendingScanResult = new AtomicReference<>("");
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -113,7 +116,7 @@ public class MainActivity extends Activity {
         settings.setAllowContentAccess(false);
         settings.setAllowFileAccessFromFileURLs(true);
         settings.setAllowUniversalAccessFromFileURLs(true);
-        settings.setUserAgentString(settings.getUserAgentString() + " DSHPocketAndroid/1.2.4");
+        settings.setUserAgentString(settings.getUserAgentString() + " DSHPocketAndroid/1.2.5");
 
         target.addJavascriptInterface(new Bridge(), BRIDGE_NAME);
         target.setWebViewClient(new AppWebViewClient());
@@ -144,6 +147,18 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == QR_SCAN_REQUEST_CODE) {
+            String scanned = "";
+            if (resultCode == Activity.RESULT_OK && data != null) {
+                String value = data.getStringExtra(QrScanActivity.EXTRA_RESULT);
+                if (value != null) scanned = value;
+            }
+            pendingScanResult.set(scanned);
+            CountDownLatch latch = pendingScanLatch;
+            pendingScanLatch = null;
+            if (latch != null) latch.countDown();
+            return;
+        }
         if (requestCode != FILE_CHOOSER_REQUEST_CODE) {
             super.onActivityResult(requestCode, resultCode, data);
             return;
@@ -342,6 +357,32 @@ public class MainActivity extends Activity {
                 Thread.currentThread().interrupt();
             }
             return ok.get();
+        }
+
+        @JavascriptInterface
+        public String scanPairCode() {
+            final CountDownLatch latch = new CountDownLatch(1);
+            runOnUiThread(() -> {
+                if (pendingScanLatch != null) {
+                    latch.countDown();
+                    return;
+                }
+                pendingScanLatch = latch;
+                pendingScanResult.set("");
+                try {
+                    startActivityForResult(new Intent(MainActivity.this, QrScanActivity.class), QR_SCAN_REQUEST_CODE);
+                } catch (Throwable error) {
+                    pendingScanLatch = null;
+                    latch.countDown();
+                }
+            });
+            try {
+                latch.await(180, TimeUnit.SECONDS);
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+            }
+            String value = pendingScanResult.get();
+            return value == null ? "" : value;
         }
     }
 
