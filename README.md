@@ -424,10 +424,12 @@ curl.exe -sS -o NUL -w "%{http_code}`n" https://fdx.flyingfry.cc/api/trpc/ping  
 
 **1.2.2 验证记录（设置内查看额度）**：
 
-- 待 iOS Actions 构建与 OSS 发布后填入实际 run id、IPA/APK 哈希与公网回读结果。
+- `ios-v1.2.2` 标签的 [Release 构建 run 51770989094](https://github.com/locolocoer/dsh-bridge/actions/runs/51770989094) **成功**并创建 GitHub Release。Android APK 1.2.2 (versionCode 11) 本地构建成功：**70,763 字节**，SHA-256 `28644F31E49807D4842D73BE37F9E5BA9BC1FFA9A3B12D98B7DE80E30187AB44`。
+- 官方 [GitHub Release IPA](https://github.com/locolocoer/dsh-bridge/releases/download/ios-v1.2.2/DSH-Pocket-iOS-1.2.2-unsigned.ipa)：**430,200 字节，SHA-256 `AE5F860C885A8746E75B387A0ADC9B3BC4B5E76C48612F02C69F98552BCCDC84`**。Bundle `cn.dsh.pocket` **1.2.2 (11)**、arm64、无签名，`verify-ios-ipa.py` 全部通过。
 - `tools/tests/quota.test.mjs`：**5 quota checks passed**；`tools/quota-flow.mjs`：**QUOTA FLOW PASSED**（模拟账号服务下的手机视口：账号名/脱敏联系方式、充值/赠金余额格式、更新时间、用量/充值链接、44×44 刷新、刷新后更新、`<$0.01`、未登录状态隐藏余额与链接、无 JS/控制台错误）。
+- 全量回归：`bridge.test.mjs` 19 项、`files.test.mjs` 6 项、`uploads.test.mjs` 8 项、`approvals.test.mjs` 7 项、`quota.test.mjs` 5 项、`check-contrast` 42/42、`hig-audit`、`upload-flow`、`file-access-flow`、`permission-flow`、`quota-flow`、`workspace-flow`、`file-flow`、`ios-bridge-flow`、`path-prefix-flow` 全部通过；`permission-flow` 重新验证权限胶囊、“排队发送”与提示同一行并生成截图 `22-composer-controls.png`，设置额度截图 `23-quota-settings.png` 已加入 OSS。
 - 额度只读接口 `GET /api/account/quota` 通过 Host `deepseekAccount.getState/getProfile/getBalance` 读取；不向手机返回 token/cookie/原始平台响应；未登录或凭证失效不查询余额；桥接 `< 1.2.2` 时手机显示“需要重启并更新 DSH”，不会发新接口请求。
-- **OSS 发布**：待填入 v1.2.2 Publish OSS release 的 run id 与 17 张截图回读结果。
+- **OSS 发布**：`oss-v1.2.2` 标签的 Publish OSS release 待填入实际 run id 与 17 张截图回读结果。
 
 **1.2.1 验证记录**：
 
