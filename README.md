@@ -268,7 +268,11 @@ curl.exe -sS -o NUL -w "%{http_code}`n" https://fdx.flyingfry.cc/api/trpc/ping  
 5. 断言没有 `_CodeSignature`，打包为 `dist/DSH-Pocket-iOS-1.1.1-unsigned.ipa`，用 `actions/upload-artifact@v4` 上传 artifact `DSH-Pocket-iOS-unsigned`；
 6. 推送 `ios-v*` 标签时用 `gh release create` 把 IPA 挂到 GitHub Release。
 
-**1.1.1 验证记录**：待推送 1.1.1 后由 GitHub Actions 构建并填入（Bundle 应为 `cn.dsh.pocket` 1.1.1 (3)）。
+**1.1.1 验证记录**：
+
+- `main` 构建 [run 51718002890](https://github.com/locolocoer/dsh-bridge/actions/runs/51718002890)：**成功**（Xcode 16.4 / iOS 18.5 SDK，`BUILD SUCCEEDED`，arm64，`code object is not signed at all`）。
+- 下载的 artifact `DSH-Pocket-iOS-unsigned` → IPA 402,716 字节，SHA-256 `9A40082C277711935A142C9D009A65E115E3E4055FF8F49D8E0A8791A4705913`；经 `tools/verify-ios-ipa.py` 检查通过：Bundle `cn.dsh.pocket` **1.1.1 (3)**、MinimumOSVersion 15.0、`dshpocket` URL scheme、ATS/本地网络键、`www` 7 个资源、无 `_CodeSignature` 和 provisioning。这个 1.1.1 版本的共享界面包含公网路径前缀支持。
+- 推送 `ios-v1.1.1` 标签后 Actions 将再次构建并创建 GitHub Release；最终 Release IPA 的 SHA-256 见下方更新。
 
 本地校验 IPA：
 
