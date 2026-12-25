@@ -38,10 +38,10 @@ https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.1.5/DSH-Pocket-iOS
 
 | 文件 | 大小 | SHA-256 |
 |---|---|---|
-| Android APK | 55,859 | `173a876d79ab30d1de93d7948d5f0f3245562b92308e810009958437ac0b7e91` |
-| iOS 无签名 IPA | 416,111 | `c8766dcec1b07703fdc50c3ada544ad36908d20f5e0e1a5bea7cdf713b54f1c5` |
-| Android ZIP 包装 | 50,987 | `f00acbd2f41d9acb7892137b9af2c4b37df5dd32a0aa45f2583c72dd542e67dc` |
-| iOS ZIP 包装 | 415,023 | `922c87eb49ac7733f58cfbf5702cc8e33a93d014226761ac27cbd6d370dffa3f` |
+| Android APK | 62,803 | `b5114718d5e74ac7c54dc292012b39362af94341db59262c48e8be15e0980d44` |
+| iOS 无签名 IPA | 422,306 | `622f406277d144ee5065c0e1cd8d7a1aabafa38c6d9b9ccdc8deea9381df0675` |
+| Android ZIP 包装 | 57,925 | `7a25a14cb8bb09b261a3e1d1378a5fc53b4fabd458c56df94f860d8c9e30e341` |
+| iOS ZIP 包装 | 421,205 | `66bd242f39d2ce3d3751309c837976da310f5d9a36909aac665b04302a922230` |
 
 `software-source.json` 同时提供：
 
@@ -50,7 +50,7 @@ https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.1.5/DSH-Pocket-iOS
 - `platforms.ios` / `platforms.android`（手动 ZIP 下载地址、包内文件哈希、最低系统版本）
 - `releases`（发行历史）
 - `feeds`（iOS/Android/统一软件源的稳定地址）
-- 9 张 OSS 截图（`dsh-pocket/screenshots/`，包含工作区分组、深色设置/列表、聊天文件卡片与文本/图片文件预览）
+- 12 张 OSS 截图（`dsh-pocket/screenshots/`，包含工作区分组、深色设置/列表、聊天文件卡片、文件预览，以及输入框附件/发送后的图片与文件/会话附件查看器）
 
 `signed: false` 是预期值：iOS IPA 未签名，导入第三方源后由轻松签/全能签/AltStore 等工具用用户自己的 Apple ID 重签；Android APK 使用本站自签名证书。
 
@@ -72,7 +72,7 @@ https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.1.5/DSH-Pocket-iOS
 4. 用固定版本 ossutil v1.7.18 上传到 `oss://fryappstore/dsh-pocket/`；
 5. `deploy/oss/verify_oss_release.py` 从公网回读全部 JSON 与 ZIP/IPA/APK，逐项校验大小/SHA-256/ZIP 内文件，以及统一软件源的字段一致性。
 
-发布记录：`oss-v1.1.5` 标签的 [run 51729391365](https://github.com/locolocoer/dsh-bridge/actions/runs/51729391365) 全步骤成功，OSS 回读校验全部通过。仓库 `locolocoer/dsh-bridge` 的 `OSS_ACCESS_KEY_ID` / `OSS_ACCESS_KEY_SECRET` Secrets 已更新为当前有效、可写入 `fryappstore` 的凭据（值不记录在本文件）。
+发布记录：`oss-v1.1.5` 发布进行中（run id 与回读结果见主 README 验证记录）。仓库 `locolocoer/dsh-bridge` 的 `OSS_ACCESS_KEY_ID` / `OSS_ACCESS_KEY_SECRET` Secrets 已更新为当前有效、可写入 `fryappstore` 的凭据（值不记录在本文件）。
 
 本地构建并校验（不联网上传，用临时 HTTP 服务充当 OSS）：
 

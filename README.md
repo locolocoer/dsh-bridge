@@ -371,7 +371,11 @@ curl.exe -sS -o NUL -w "%{http_code}`n" https://fdx.flyingfry.cc/api/trpc/ping  
 
 **1.1.5 验证记录**：
 
-- 待 iOS Actions 构建与 OSS 发布后填入实际 run id、IPA/APK 哈希与公网回读结果；本版新增手机上传图片/文件、附件展示、native Android 文件选择器与 DSH `fileUploads` 集成。
+- `ios-v1.1.5` 标签的 [Release 构建 run 51754196081](https://github.com/locolocoer/dsh-bridge/actions/runs/51754196081) 与 `main` 构建 [51754196044](https://github.com/locolocoer/dsh-bridge/actions/runs/51754196044) 均**成功**并创建 GitHub Release。Android APK 1.1.5 (versionCode 7) 本地构建成功（含 `onShowFileChooser` 文件选择器）：**62,803 字节**，SHA-256 `B5114718D5E74AC7C54DC292012B39362AF94341DB59262C48E8BE15E0980D44`。
+- 官方 [GitHub Release IPA](https://github.com/locolocoer/dsh-bridge/releases/download/ios-v1.1.5/DSH-Pocket-iOS-1.1.5-unsigned.ipa)：**422,306 字节，SHA-256 `622F406277D144EE5065C0E1CD8D7A1AABAFA38C6D9B9CCDC8DEEA9381DF0675`**。Bundle `cn.dsh.pocket` **1.1.5 (7)**、arm64、无签名，`verify-ios-ipa.py` 全部通过。
+- 上传后端测试：`tools/tests/uploads.test.mjs` **8 项通过**；手机视口端到端：`tools/upload-flow.mjs` **通过**（回形针 44×44、附件缩略图/移除按钮 44×44、上传进度/就绪、prompt 携带 2 个 receipt、发送后内联图片与文件卡片、应用内查看器、无文字仅附件消息、无 JS/控制台错误）。
+- 文件访问与 HIG 回归：`files.test.mjs` 6 项通过、`file-access-flow.mjs` 通过、`check-contrast.mjs` 42/42、`hig-audit.mjs` PASS、`workspace-flow.mjs`、`ui-flow.mjs`、`file-flow.mjs`、`ios-bridge-flow.mjs`、`path-prefix-flow.mjs` 与 19 项桥接测试全部通过。
+- **OSS 发布**：`oss-v1.1.5` 标签的 Publish OSS release 待填入实际 run id 与公网回读结果。
 
 **1.1.4 验证记录（聊天文件访问）**：
 
