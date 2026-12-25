@@ -30,7 +30,7 @@ GitHub 仓库：<https://github.com/locolocoer/dsh-bridge>
 - iOS 手动下载 ZIP：<https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.1.5/DSH-Pocket-iOS-1.1.5-unsigned.ipa.zip>
 - Android 手动下载 ZIP：<https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.1.5/DSH-Pocket-Android-1.1.5.apk.zip>
 
-`software-source.json` 已在 OSS 上实际发布并通过回读校验（v1.1.5 的 Publish OSS release 见验证记录）：`latestVersion: 1.1.5`、Bundle `cn.dsh.pocket`、`signed: false`、iOS `.ipa.bin` 与 Android `.apk.zip` 哈希全部一致。OSS 默认域名禁止直接下载 `.apk` / `.ipa`，所以对外提供 ZIP 包装；iOS 软件源下载地址指向同字节的 `.ipa.bin`。
+`software-source.json` 已在 OSS 上实际发布并通过回读校验（[Publish OSS release run 51754440897](https://github.com/locolocoer/dsh-bridge/actions/runs/51754440897)）：`latestVersion: 1.1.5`、Bundle `cn.dsh.pocket`、`signed: false`、iOS `.ipa.bin` 与 Android `.apk.zip` 哈希全部一致。OSS 默认域名禁止直接下载 `.apk` / `.ipa`，所以对外提供 ZIP 包装；iOS 软件源下载地址指向同字节的 `.ipa.bin`。
 
 > 这是**第三方软件源 JSON**，不是官方 Apple App Store 安装源。DSH Pocket 没有上架 App Store（`signed:false`、无 App Store Connect 记录）；官方查询 JSON `https://itunes.apple.com/lookup?bundleId=cn.dsh.pocket&country=cn` 当前返回 `resultCount: 0`。导入源后可以用轻松签/全能签/AltStore 等以你的 Apple ID 重签安装。
 
@@ -375,7 +375,7 @@ curl.exe -sS -o NUL -w "%{http_code}`n" https://fdx.flyingfry.cc/api/trpc/ping  
 - 官方 [GitHub Release IPA](https://github.com/locolocoer/dsh-bridge/releases/download/ios-v1.1.5/DSH-Pocket-iOS-1.1.5-unsigned.ipa)：**422,306 字节，SHA-256 `622F406277D144EE5065C0E1CD8D7A1AABAFA38C6D9B9CCDC8DEEA9381DF0675`**。Bundle `cn.dsh.pocket` **1.1.5 (7)**、arm64、无签名，`verify-ios-ipa.py` 全部通过。
 - 上传后端测试：`tools/tests/uploads.test.mjs` **8 项通过**；手机视口端到端：`tools/upload-flow.mjs` **通过**（回形针 44×44、附件缩略图/移除按钮 44×44、上传进度/就绪、prompt 携带 2 个 receipt、发送后内联图片与文件卡片、应用内查看器、无文字仅附件消息、无 JS/控制台错误）。
 - 文件访问与 HIG 回归：`files.test.mjs` 6 项通过、`file-access-flow.mjs` 通过、`check-contrast.mjs` 42/42、`hig-audit.mjs` PASS、`workspace-flow.mjs`、`ui-flow.mjs`、`file-flow.mjs`、`ios-bridge-flow.mjs`、`path-prefix-flow.mjs` 与 19 项桥接测试全部通过。
-- **OSS 发布**：`oss-v1.1.5` 标签的 Publish OSS release 待填入实际 run id 与公网回读结果。
+- **OSS 发布**：`oss-v1.1.5` 标签的 [Publish OSS release run 51754440897](https://github.com/locolocoer/dsh-bridge/actions/runs/51754440897) 全步骤成功。本地运行 `deploy/oss/verify_oss_release.py --version 1.1.5`：统一软件源、iOS/Android feeds、ZIP 包装、IPA `.ipa.bin`、图标和 12 张截图全部通过公网回读校验；`software-source.json` 当前 `latestVersion: 1.1.5`、`build: 7`、Android versionCode `7`。
 
 **1.1.4 验证记录（聊天文件访问）**：
 
