@@ -173,19 +173,19 @@
       </section>
       <div class="composer-shell">
         <div class="composer-inner">
-          <div class="composer-permission-row">
+          <div class="composer-controls">
             <button id="permissionChip" class="permission-chip" type="button" aria-label="调整当前会话权限" hidden>
               <svg class="permission-chip-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 19 6v5.4c0 4.4-2.8 7.6-7 9.1-4.2-1.5-7-4.7-7-9.1V6l7-2.5Z"/><path d="m9 12 2 2 4-4"/></svg>
               <span id="permissionChipText">权限模式</span>
               <svg class="permission-chip-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
             </button>
-          </div>
-          <div id="composerModeRow" class="composer-mode-row" hidden>
-            <button id="modeToggle" class="mode-toggle" type="button" aria-label="切换发送方式" title="切换发送方式">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h10M4 17h7"/><path d="m16 15 3 3 3-3"/></svg>
-              <span id="modeToggleText">排队发送</span>
-            </button>
-            <span id="queueHint" class="queue-hint"></span>
+            <div id="composerModeRow" class="composer-mode-row" hidden>
+              <button id="modeToggle" class="mode-toggle" type="button" aria-label="切换发送方式" title="切换发送方式">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h10M4 17h7"/><path d="m16 15 3 3 3-3"/></svg>
+                <span id="modeToggleText">排队发送</span>
+              </button>
+              <span id="queueHint" class="queue-hint"></span>
+            </div>
           </div>
           <div id="composerAttachments" class="composer-attachments" role="list" aria-label="待发送附件" hidden></div>
           <div class="composer-box">

@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Bridge } from '../plugin/src/bridge.js'
-import { launchEdge, closeEdge, sleep } from './cdp.mjs'
+import { launchEdge, closeEdge, sleep, CdpPage } from './cdp.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const screenshots = path.join(root, 'screenshots')
@@ -13,6 +13,7 @@ const profile = path.join(root, '.edge-profile-permission')
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-pocket-permission-ui-'))
 const sessionId = 'sess-permission-ui'
 let currentPermission = 'workspace-write'
+let running = false
 const permissionCalls = []
 const catalog = {
   options: [
@@ -39,7 +40,7 @@ const fakeController = {
       items: [{
         sessionId,
         updatedAt: Date.now(),
-        running: false,
+        running,
         blank: false,
         agentAvailable: true,
         cwd: tmp,
@@ -47,7 +48,7 @@ const fakeController = {
       }],
     }
   },
-  async state() { return { running: false, active: true, pendingInput: [], queue: [], cursor: 0 } },
+  async state() { return { running, active: true, pendingInput: [], queue: [], cursor: 0 } },
   async events() { return { records: [], hasMore: false, cursor: 0 } },
   async cancel() { return { accepted: true } },
 }
@@ -102,7 +103,15 @@ try {
   await bridge.start()
   const pair = await (await fetch(adminBase + '/api/admin/pair-code', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-DSHP-Admin': '1' }, body: '{}' })).json()
 
-  page = await launchEdge({ port: 9367, profile })
+  const externalCdpPort = Number(process.env.DSH_CDP_PORT || 0)
+  if (externalCdpPort) {
+    const targets = await (await fetch(`http://127.0.0.1:${externalCdpPort}/json/list`)).json()
+    const target = targets.find((item) => item.type === 'page')
+    if (!target) throw new Error('external Edge instance has no page target')
+    page = await new CdpPage(target.webSocketDebuggerUrl, { port: externalCdpPort }).connect()
+  } else {
+    page = await launchEdge({ port: 9373, profile })
+  }
   await page.setupMobile()
   await page.navigate(`${base}/m/#pair=${encodeURIComponent(pair.code)}`, 300)
   await page.waitFor("!document.querySelector('#listView').hidden", { timeout: 20000 })
@@ -185,6 +194,21 @@ try {
   const desktopOutcome = await Promise.race([desktopPromise, sleep(5000).then(() => 'timeout')])
   check(desktopOutcome === 'rejected', 'desktop approval answer still wins while the phone prompt is shown')
   await page.waitFor("document.getElementById('approvalPanel').hidden", { timeout: 8000 })
+
+  // Composer controls: permission chip, queue-send toggle and hint share one line.
+  running = true
+  await page.click('#chatRefreshBtn')
+  await page.waitFor("!document.getElementById('composerModeRow').hidden", { timeout: 10000 })
+  await page.waitFor("document.getElementById('queueHint').textContent === '回复运行中'", { timeout: 10000 })
+  const controls = await page.evaluate("(() => { const r = (el) => { const x = el.getBoundingClientRect(); return { l: Math.round(x.left), r: Math.round(x.right), t: Math.round(x.top), b: Math.round(x.bottom), cy: Math.round(x.top + x.height / 2) } }; return { chip: r(document.getElementById('permissionChip')), row: r(document.getElementById('composerModeRow')), toggle: r(document.getElementById('modeToggle')), hint: r(document.getElementById('queueHint')), inner: r(document.querySelector('.composer-inner')), hintText: document.getElementById('queueHint').textContent } })()")
+  const sameControlsRow = Math.abs(controls.chip.cy - controls.toggle.cy) <= 2 && Math.abs(controls.toggle.cy - controls.hint.cy) <= 2
+  const controlsOrdered = controls.chip.r <= controls.toggle.l + 1 && controls.toggle.r <= controls.hint.l + 1
+  const controlsInside = controls.chip.l >= controls.inner.l - 1 && controls.hint.r <= controls.inner.r + 1
+  check(sameControlsRow && controlsOrdered && controlsInside, 'permission chip, queue-send toggle and hint sit on one line without wrapping or overflow')
+  check(controls.hintText === '回复运行中' && controls.hint.r - controls.hint.l >= 40, 'queue hint text is concise and still visible')
+  await waitToastGone()
+  await page.screenshot(path.join(screenshots, '22-composer-controls.png'))
+  console.log('screenshot 22-composer-controls.png')
 
   // Pending request while on the session list: a banner points to the session.
   await page.click('#chatBackBtn')

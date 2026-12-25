@@ -29,10 +29,10 @@ xcodebuild \
   clean build
 mkdir -p build/Payload ../dist
 cp -R build/DerivedData/Build/Products/Release-iphoneos/DSHPocket.app build/Payload/
-(cd build && zip -qry -X ../dist/DSH-Pocket-iOS-1.2.0-unsigned.ipa Payload)
+(cd build && zip -qry -X ../dist/DSH-Pocket-iOS-1.2.1-unsigned.ipa Payload)
 ```
 
-The GitHub Actions workflow at `../.github/workflows/ios-unsigned.yml` runs the same steps on `macos-15` and uploads the IPA as an artifact. Pushing a tag like `ios-v1.2.0` also attaches the IPA to a GitHub Release.
+The GitHub Actions workflow at `../.github/workflows/ios-unsigned.yml` runs the same steps on `macos-15` and uploads the IPA as an artifact. Pushing a tag like `ios-v1.2.1` also attaches the IPA to a GitHub Release.
 
 ## Installing the unsigned IPA
 
@@ -46,7 +46,7 @@ The app needs local-network permission on first launch. If the pairing QR does n
 |---|---|
 | Bundle identifier | `cn.dsh.pocket` |
 | Display name | `DSH Pocket` |
-| Version | `1.2.0` (build `2`) |
+| Version | `1.2.1` (build `2`) |
 | Minimum iOS | `15.0` |
 | Device family | iPhone (`1`) |
 | Architectures | arm64 |

@@ -1067,7 +1067,7 @@
     elements.settingsServerName.textContent = (config.server && config.server.name) || '我的电脑'
     elements.settingsDeviceName.textContent = '此手机 · ' + ((config.device && config.device.name) || '已配对')
     elements.settingsUrl.textContent = config.baseUrl.replace(/^https?:\/\//, '')
-    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.2.0')
+    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.2.1')
     elements.settingsDshVersion.textContent = 'v' + ((config.server && config.server.dshVersion) || '—')
     elements.settingsDeviceId.textContent = (config.device && config.device.name) || '已配对'
     updateThemeControl()
@@ -2353,7 +2353,7 @@
       elements.modeToggle.classList.toggle('is-steer', state.chat.sendMode === 'steer')
       elements.modeToggleText.textContent = state.chat.sendMode === 'steer' ? '立即插话' : '排队发送'
       var q = detail.state.queueCount || 0
-      elements.queueHint.textContent = q > 0 ? '队列 ' + q + ' 条' : '当前回复仍在运行'
+      elements.queueHint.textContent = q > 0 ? '队列 ' + q + ' 条' : '回复运行中'
     } else if (state.chat.sendMode !== 'queue') {
       state.chat.sendMode = 'queue'
     }
