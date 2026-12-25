@@ -30,7 +30,7 @@ GitHub 仓库：<https://github.com/locolocoer/dsh-bridge>
 - iOS 手动下载 ZIP：<https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.2.4/DSH-Pocket-iOS-1.2.4-unsigned.ipa.zip>
 - Android 手动下载 ZIP：<https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.2.4/DSH-Pocket-Android-1.2.4.apk.zip>
 
-`software-source.json` 已在 OSS 上实际发布并通过回读校验（v1.2.4 的 Publish OSS release 见验证记录）：`latestVersion: 1.2.4`、Bundle `cn.dsh.pocket`、`signed: false`、iOS `.ipa.bin` 与 Android `.apk.zip` 哈希全部一致。OSS 默认域名禁止直接下载 `.apk` / `.ipa`，所以对外提供 ZIP 包装；iOS 软件源下载地址指向同字节的 `.ipa.bin`。
+`software-source.json` 已在 OSS 上实际发布并通过回读校验（[Publish OSS release run 51786024745](https://github.com/locolocoer/dsh-bridge/actions/runs/51786024745)）：`latestVersion: 1.2.4`、Bundle `cn.dsh.pocket`、`signed: false`、iOS `.ipa.bin` 与 Android `.apk.zip` 哈希全部一致。OSS 默认域名禁止直接下载 `.apk` / `.ipa`，所以对外提供 ZIP 包装；iOS 软件源下载地址指向同字节的 `.ipa.bin`。
 
 > 这是**第三方软件源 JSON**，不是官方 Apple App Store 安装源。DSH Pocket 没有上架 App Store（`signed:false`、无 App Store Connect 记录）；官方查询 JSON `https://itunes.apple.com/lookup?bundleId=cn.dsh.pocket&country=cn` 当前返回 `resultCount: 0`。导入源后可以用轻松签/全能签/AltStore 等以你的 Apple ID 重签安装。
 
@@ -469,6 +469,7 @@ curl.exe -sS -o NUL -w "%{http_code}`n" https://fdx.flyingfry.cc/api/trpc/ping  
 - 测试：`tools/tests/approvals.test.mjs` 更新为 **8 permission/approval checks passed**，新增“手机宽限内作答时桌面应答者调用次数为 0”和“宽限后手机卡片撤回、转交桌面、旧 ID 提交 404”两项。其余非浏览器测试（bridge/files/uploads/quota/models/对比度）回归通过。发布时 DSH 沙箱阻止 Node 子进程启动 Edge，`permission-flow` 的 UI 断言（含新增的自动转交提示）本轮没有重新运行；`docs/PERMISSIONS-APPROVALS.md` 已如实记录。
 - `ios-v1.2.4` 标签的 [Release 构建 run 51785628142](https://github.com/locolocoer/dsh-bridge/actions/runs/51785628142) **成功**并创建 GitHub Release。Android APK 1.2.4 (versionCode 13) 本地构建成功：**74,139 字节**，SHA-256 `D8A7DF77451F96932675F66FD5DC482F2B056FC2970E33A1B28B0F82527D800E`。
 - 官方 [GitHub Release IPA](https://github.com/locolocoer/dsh-bridge/releases/download/ios-v1.2.4/DSH-Pocket-iOS-1.2.4-unsigned.ipa)：**433,578 字节，SHA-256 `1C5FBF663B5B70F00D2708828C524705B2419FBF918368BA743D3C34715DAF3C`**。Bundle `cn.dsh.pocket` **1.2.4 (13)**、arm64、无签名，`verify-ios-ipa.py` 全部通过。
+- **OSS 发布**：`oss-v1.2.4` 标签的 [Publish OSS release run 51786024745](https://github.com/locolocoer/dsh-bridge/actions/runs/51786024745) 全步骤成功。本地运行 `deploy/oss/verify_oss_release.py --version 1.2.4`：统一软件源、iOS/Android feeds、ZIP 包装、IPA `.ipa.bin`、图标和 20 张截图全部通过公网回读校验；`software-source.json` 当前 `latestVersion: 1.2.4`、`build: 13`、Android versionCode `13`。
 
 **1.2.3 验证记录（模型与推理等级）**：
 
