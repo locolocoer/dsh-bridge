@@ -30,7 +30,7 @@ GitHub 仓库：<https://github.com/locolocoer/dsh-bridge>
 - iOS 手动下载 ZIP：<https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.2.1/DSH-Pocket-iOS-1.2.1-unsigned.ipa.zip>
 - Android 手动下载 ZIP：<https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.2.1/DSH-Pocket-Android-1.2.1.apk.zip>
 
-`software-source.json` 已在 OSS 上实际发布并通过回读校验（v1.2.1 的 Publish OSS release 见验证记录）：`latestVersion: 1.2.1`、Bundle `cn.dsh.pocket`、`signed: false`、iOS `.ipa.bin` 与 Android `.apk.zip` 哈希全部一致。OSS 默认域名禁止直接下载 `.apk` / `.ipa`，所以对外提供 ZIP 包装；iOS 软件源下载地址指向同字节的 `.ipa.bin`。
+`software-source.json` 已在 OSS 上实际发布并通过回读校验（[Publish OSS release run 51767859985](https://github.com/locolocoer/dsh-bridge/actions/runs/51767859985)）：`latestVersion: 1.2.1`、Bundle `cn.dsh.pocket`、`signed: false`、iOS `.ipa.bin` 与 Android `.apk.zip` 哈希全部一致。OSS 默认域名禁止直接下载 `.apk` / `.ipa`，所以对外提供 ZIP 包装；iOS 软件源下载地址指向同字节的 `.ipa.bin`。
 
 > 这是**第三方软件源 JSON**，不是官方 Apple App Store 安装源。DSH Pocket 没有上架 App Store（`signed:false`、无 App Store Connect 记录）；官方查询 JSON `https://itunes.apple.com/lookup?bundleId=cn.dsh.pocket&country=cn` 当前返回 `resultCount: 0`。导入源后可以用轻松签/全能签/AltStore 等以你的 Apple ID 重签安装。
 
@@ -405,7 +405,7 @@ curl.exe -sS -o NUL -w "%{http_code}`n" https://fdx.flyingfry.cc/api/trpc/ping  
 - `ios-v1.2.1` 标签的 [Release 构建 run 51767366890](https://github.com/locolocoer/dsh-bridge/actions/runs/51767366890) 与 `main` 构建 [51767363628](https://github.com/locolocoer/dsh-bridge/actions/runs/51767363628) **成功**并创建 GitHub Release。Android APK 1.2.1 (versionCode 10) 本地构建成功：**68,511 字节**，SHA-256 `BBAB0D4498B0034F4A79117A0F99CDE777E0C90D7A85EA837855BD4E63B1286A`。
 - 官方 [GitHub Release IPA](https://github.com/locolocoer/dsh-bridge/releases/download/ios-v1.2.1/DSH-Pocket-iOS-1.2.1-unsigned.ipa)：**427,947 字节，SHA-256 `C8FBAA12B2D9A1FEE852B246E9905F0648195E98E5603933673D8A5AAFA1560D`**。Bundle `cn.dsh.pocket` **1.2.1 (10)**、arm64、无签名，`verify-ios-ipa.py` 全部通过。
 - 布局修正：权限胶囊、发送方式切换与提示文字合并到同一个不换行 flex 行，提示改为“回复运行中”并支持窄屏省略；HTML 结构、JS 语法、`bridge.test.mjs` 19 项、`files.test.mjs` 6 项、`uploads.test.mjs` 8 项、`approvals.test.mjs` 7 项与对比度 42/42 回归通过。本轮运行环境的沙箱阻止 Node 子进程启动 Edge，未执行浏览器自动化；v1.2.0 的完整浏览器回归记录保留在下。
-- **OSS 发布**：`oss-v1.2.1` 标签的 Publish OSS release 待填入实际 run id 与公网回读结果。
+- **OSS 发布**：`oss-v1.2.1` 标签的 [Publish OSS release run 51767859985](https://github.com/locolocoer/dsh-bridge/actions/runs/51767859985) 全步骤成功。本地运行 `deploy/oss/verify_oss_release.py --version 1.2.1`：统一软件源、iOS/Android feeds、ZIP 包装、IPA `.ipa.bin`、图标和 15 张截图全部通过公网回读校验；`software-source.json` 当前 `latestVersion: 1.2.1`、`build: 10`、Android versionCode `10`。
 
 **1.2.0 验证记录（权限与审批）**：
 
