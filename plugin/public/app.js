@@ -38,8 +38,15 @@
       var url = new URL(raw)
       if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
       if (!url.hostname) return null
-      return url.origin
+      var pathname = url.pathname.replace(/\/+$/, '')
+      return url.origin + (pathname === '/' ? '' : pathname)
     } catch (error) { return null }
+  }
+
+  function currentBaseUrl() {
+    if (window.location.protocol !== 'http:' && window.location.protocol !== 'https:') return null
+    var pathname = window.location.pathname.replace(/\/+$/, '').replace(/\/m(?:\/index\.html)?$/, '')
+    return normalizeBaseUrl(window.location.origin + (pathname === '/' ? '' : pathname))
   }
 
   function normalizeCode(value) {
@@ -65,7 +72,9 @@
       var hash = parsed.hash || ''
       var match = /(?:^|[#&?])pair=([^&]+)/.exec(hash)
       var linkCode = match ? decodeURIComponent(match[1]) : (parsed.searchParams.get('code') || parsed.searchParams.get('pair') || '')
-      return { baseUrl: parsed.origin, code: normalizeCode(linkCode) }
+      var linkPath = parsed.pathname.replace(/\/+$/, '').replace(/\/m(?:\/index\.html)?$/, '')
+      var baseUrl = normalizeBaseUrl(parsed.origin + (linkPath === '/' ? '' : linkPath))
+      return baseUrl ? { baseUrl: baseUrl, code: normalizeCode(linkCode) } : null
     } catch (error) { return null }
   }
 
@@ -461,7 +470,7 @@
     state.route = { name: 'connect' }
     closeSheet(false)
     showOnly('connect')
-    elements.serverUrlInput.value = options.baseUrl || state.lastServerUrl || ((window.location.protocol === 'http:' || window.location.protocol === 'https:') ? window.location.origin : '')
+    elements.serverUrlInput.value = options.baseUrl || state.lastServerUrl || currentBaseUrl() || ''
     elements.pairCodeInput.value = options.code ? formatCode(options.code) : ''
     elements.connectError.hidden = true
     elements.connectError.textContent = ''
@@ -863,7 +872,7 @@
     elements.settingsServerName.textContent = (config.server && config.server.name) || '我的电脑'
     elements.settingsDeviceName.textContent = '此手机 · ' + ((config.device && config.device.name) || '已配对')
     elements.settingsUrl.textContent = config.baseUrl.replace(/^https?:\/\//, '')
-    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.1.0')
+    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.1.1')
     elements.settingsDshVersion.textContent = 'v' + ((config.server && config.server.dshVersion) || '—')
     elements.settingsDeviceId.textContent = (config.device && config.device.name) || '已配对'
     updateConnectionUi()
@@ -1563,7 +1572,11 @@
     }
 
     if (webPairCode) {
-      var origin = normalizeBaseUrl(window.location.origin)
+      var origin = currentBaseUrl()
+      if (!origin) {
+        showConnect({})
+        return
+      }
       showConnect({ baseUrl: origin, code: formatCode(webPairCode) })
       await attemptPair(origin, webPairCode)
       return

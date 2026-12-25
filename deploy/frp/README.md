@@ -17,6 +17,50 @@ DSH Pocket 桥接「公网 API 端口」 ──► 本机 DSH
 
 另有一个**管理/配对端口 `127.0.0.1:47822`**，只在本机回环地址监听，**绝不经过 FRP**。
 
+## 当前实际部署（2026-12-25 已生效）
+
+**公网入口：<https://fdx.flyingfry.cc/dsh-pocket>**
+
+复用现有网关的 `fdx.flyingfry.cc` Nginx HTTPS 证书与 fnOS frpc，**没有新申请域名/证书，也没有改 frps 主配置**：
+
+```text
+手机 → https://fdx.flyingfry.cc/dsh-pocket/...
+  → 47.97 Nginx 443（fdx vhost，TLS 终止）
+  → /dsh-pocket/ location 剥离前缀 → http://127.0.0.1:8900（frps remotePort）
+  → fnOS frpc 0.72.0（dsh-pocket 代理）
+  → 192.168.31.199:47821（本机 DSH Pocket 公网 API；不是 47822）
+```
+
+实际改动（均可回滚）：
+
+| 位置 | 改动 | 备份 |
+|---|---|---|
+| fnOS frpc | 新增 `[[proxies]] name="dsh-pocket" type="tcp" localIP="192.168.31.199" localPort=47821 remotePort=8900`，`frpc verify` 后热重载生效 | `/var/apps/frpc/shares/frpc/default/frpc.toml.bak-dsh-20261225033235` |
+| 47.97 Nginx | `fdx.flyingfry.cc` HTTPS vhost 新增 `location = /dsh-pocket`（301 到 `/dsh-pocket/m/`）和 `location ^~ /dsh-pocket/`（`proxy_pass http://127.0.0.1:8900/`）；其余路径仍走原 8899 | `/www/server/panel/vhost/nginx/fdx.flyingfry.cc.conf.bak-dsh-20261225033235` |
+| 47.97 防火墙 | 新增 `dsh-pocket-port-guard.service` + iptables 规则 `INPUT -p tcp --dport 8900 ! -i lo -j DROP`，只允许回环（Nginx）访问 8900 | 可 `systemctl disable --now dsh-pocket-port-guard.service` 撤销 |
+| 本机 | `%USERPROFILE%\.dsh\dsh-pocket\public-url.txt` = `https://fdx.flyingfry.cc/dsh-pocket`，配对中心默认选择公网地址 | 可用 `tools\set-public-url.ps1 -Clear` 清除 |
+
+已验证：
+
+- 公网 `https://fdx.flyingfry.cc/dsh-pocket/api/health` → 200 `"ok":true, "version":"1.1.1", "remoteAccess":true`（从独立外部网络也返回 200）
+- 公网 `/dsh-pocket/pair`、`/dsh-pocket/api/admin/info` → 404；本机管理端口 `127.0.0.1:47822` 工作正常且未暴露
+- 公网 `/dsh-pocket/m/` → 200；原站点 `https://fdx.flyingfry.cc/api/trpc/ping` → 200，未受影响
+- 直连 `http://47.97.161.115:8900/api/health` → 超时（被 iptables 限制为仅回环）
+- 用真实手机视口通过公网 HTTPS：配对 → 新建会话 → 发送消息 → 收到 `pocket-ok`；测试设备已撤销
+
+回滚命令（在 47.97 上）：
+
+```bash
+cp -a /www/server/panel/vhost/nginx/fdx.flyingfry.cc.conf.bak-dsh-20261225033235 \
+      /www/server/panel/vhost/nginx/fdx.flyingfry.cc.conf
+/www/server/nginx/sbin/nginx -t && systemctl reload nginx
+systemctl disable --now dsh-pocket-port-guard.service
+```
+
+并在 fnOS 上恢复 `frpc.toml.bak-dsh-20261225033235` 后执行 `/var/apps/frpc/target/app/frpc reload -c /var/apps/frpc/shares/frpc/default/frpc.toml`。
+
+> 下面第 1 部分起是**通用/换域名**的配置指南（例如以后给 DSH Pocket 单独分配域名 + `https2http`）。当前已生效的是上面的现有网关路径前缀方案。
+
 ## 先看安全红线
 
 1. **只把 TCP 47821（或电脑上桥接实际使用的公网 port）通过 FRP 暴露出去，永远不要把 47822 映射到公网。**
@@ -147,6 +191,6 @@ powershell -ExecutionPolicy Bypass -File tools\set-public-url.ps1 -Url https://d
 - **手机仍然是局域网连接**：重新扫描“公网”二维码，或断开后用公网地址重新配对。检查配对中心下拉框当前是否是“公网 · 域名”。
 - **frps 上已经有 Nginx/Caddy 占用 443**：可让现有反代终止 TLS 并转发到 frps 的 HTTP vhost；或者给 frps 用另一个 `vhostHTTPSPort`。这属于服务器侧配置，按你现有环境调整。
 
-## 本仓库没有替你直接连到服务器
+## 当前状态
 
-目前本机没有找到现成的 `frpc.toml` / frpc 可执行文件，也没有你的公网域名和证书路径，所以没有在真实服务器上启用代理。请按上面的步骤填入你自己的参数；如果需要我直接完成部署，请提供：服务器地址、frps `bindPort` / `vhostHTTPSPort`、已解析域名、电脑上的证书路径（以及 frpc 位置），不要把 token/私钥直接贴在聊天里。
+DSH Pocket 已按 `_deploy2/nasdaq100-ops/FRPS-OSS-IOS-RELEASE.md` 的现有 frps / fnOS frpc / Nginx 体系完成真实部署，入口为 <https://fdx.flyingfry.cc/dsh-pocket>。上面的独立域名 `https2http` 流程保留给换域名或重建网关时使用。

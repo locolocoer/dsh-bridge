@@ -163,13 +163,13 @@ try {
       body: JSON.stringify({ force: true }),
     })
     assert.equal(result.response.status, 200)
-    assert.equal(result.body.urls[0].url, 'https://pocket.example.test')
+    assert.equal(result.body.urls[0].url, 'https://pocket.example.test/some/path')
     assert.equal(result.body.urls[0].public, true)
     assert.equal(result.body.urls[0].insecure, false)
-    assert.match(result.body.urls[0].appLink, /^dshpocket:\/\/pair\?url=https%3A%2F%2Fpocket\.example\.test&code=/)
-    assert.match(result.body.urls[0].webLink, /^https:\/\/pocket\.example\.test\/m\/#pair=/)
+    assert.match(result.body.urls[0].appLink, /^dshpocket:\/\/pair\?url=https%3A%2F%2Fpocket\.example\.test%2Fsome%2Fpath&code=/)
+    assert.match(result.body.urls[0].webLink, /^https:\/\/pocket\.example\.test\/some\/path\/m\/#pair=/)
     assert.equal(result.body.urls[1].url, `http://192.168.1.50:${bridge.port}`)
-    assert.equal(result.body.selectedUrl, 'https://pocket.example.test')
+    assert.equal(result.body.selectedUrl, 'https://pocket.example.test/some/path')
     assert.equal(result.body.publicInsecure, false)
     adminCode = result.body.code
 
@@ -181,11 +181,11 @@ try {
       headers: { 'Content-Type': 'application/json', 'X-DSHP-Admin': '1' },
       body: JSON.stringify({ force: true }),
     })
-    assert.equal(result.body.urls[0].url, 'http://frp.example.test')
+    assert.equal(result.body.urls[0].url, 'http://frp.example.test/ignored/path')
     assert.equal(result.body.urls[0].public, true)
     assert.equal(result.body.urls[0].insecure, true)
     assert.equal(result.body.publicInsecure, true)
-    assert.equal(result.body.publicUrl, 'http://frp.example.test')
+    assert.equal(result.body.publicUrl, 'http://frp.example.test/ignored/path')
     adminCode = result.body.code
     fs.rmSync(file, { force: true })
     result = await adminJson('/api/admin/pair-code', {
@@ -226,6 +226,12 @@ try {
     assert.equal(adminCodeResponse.response.status, 404)
     const adminInfoWithTokenLater = await fetch(`${base}/api/admin/devices`, { headers: { Authorization: 'Bearer invalid-token' } })
     assert.equal(adminInfoWithTokenLater.status, 404)
+    const rootRedirect = await fetch(`${base}/`, { redirect: 'manual' })
+    assert.equal(rootRedirect.status, 302)
+    assert.equal(rootRedirect.headers.get('location'), 'm/')
+    const slashRedirect = await fetch(`${base}/m?from=test`, { redirect: 'manual' })
+    assert.equal(slashRedirect.status, 302)
+    assert.equal(slashRedirect.headers.get('location'), 'm/?from=test')
   })
 
   await test('wrong pairing code is rejected and rate limited', async () => {

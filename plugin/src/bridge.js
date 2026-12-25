@@ -91,14 +91,15 @@ function isLoopbackHost(hostHeader) {
   return LOOPBACK_NAMES.has(value) || value.startsWith('127.')
 }
 
-function normalizePublicOrigin(value) {
+function normalizePublicBase(value) {
   const raw = String(value ?? '').trim()
   if (!raw || raw.length > 4096) return ''
   try {
     const url = new URL(raw)
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return ''
     if (url.username || url.password) return ''
-    return url.origin
+    const pathname = url.pathname.replace(/\/+$/, '')
+    return url.origin + (pathname === '/' ? '' : pathname)
   } catch {
     return ''
   }
@@ -201,7 +202,7 @@ export class Bridge {
 
     this.packageDir = options.rootDir || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
     this.publicDir = path.join(this.packageDir, 'public')
-    this.version = options.version || '1.1.0'
+    this.version = options.version || '1.1.1'
     this.dshVersion = options.dshVersion || 'unknown'
     this.startedAt = Date.now()
     this.server = null
@@ -261,8 +262,8 @@ export class Bridge {
       if (fs.existsSync(file)) candidates.push(fs.readFileSync(file, 'utf8'))
     } catch {}
     for (const candidate of candidates) {
-      const origin = normalizePublicOrigin(candidate)
-      if (origin) return origin
+      const base = normalizePublicBase(candidate)
+      if (base) return base
     }
     return ''
   }
@@ -523,7 +524,7 @@ export class Bridge {
 
     if (pathname === '/') {
       if (method !== 'GET' && method !== 'HEAD') return sendJson(res, 405, { error: 'method_not_allowed' })
-      res.writeHead(302, { Location: '/m/', 'Cache-Control': 'no-store' })
+      res.writeHead(302, { Location: `m/${url.search || ''}`, 'Cache-Control': 'no-store' })
       res.end()
       return
     }
@@ -811,7 +812,7 @@ export class Bridge {
 
   async handleAppStatic(req, res, pathname) {
     if (pathname === '/m') {
-      res.writeHead(302, { Location: `/m/${new URL(req.url || '/', 'http://localhost').search}`, 'Cache-Control': 'no-store' })
+      res.writeHead(302, { Location: `m/${new URL(req.url || '/', 'http://localhost').search}`, 'Cache-Control': 'no-store' })
       res.end()
       return
     }
