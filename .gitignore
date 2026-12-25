@@ -1,4 +1,5 @@
 .tmp/
+upload-oss/
 .android-home/
 .edge-profile*/
 android/.gradle/

@@ -1,0 +1,92 @@
+name: Publish OSS release
+
+on:
+  push:
+    tags: ['oss-v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'DSH Pocket version to publish (must match dist files and repo manifests)'
+        required: true
+        default: '1.1.1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-dsh-pocket-oss
+  cancel-in-progress: false
+
+jobs:
+  publish-oss:
+    name: Publish DSH Pocket to Aliyun OSS
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release version
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            VERSION="${{ inputs.version }}"
+          else
+            VERSION="${GITHUB_REF_NAME#oss-v}"
+          fi
+          VERSION="${VERSION#v}"
+          test -n "$VERSION"
+          echo "APP_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "Publishing DSH Pocket $VERSION"
+
+      - name: Validate committed release artifacts
+        run: |
+          set -euo pipefail
+          test -f "dist/DSH-Pocket-Android-${APP_VERSION}.apk"
+          test -f "dist/DSH-Pocket-iOS-${APP_VERSION}-unsigned.ipa"
+          test -f deploy/oss/icon-512.png
+          python3 tools/verify-ios-ipa.py "dist/DSH-Pocket-iOS-${APP_VERSION}-unsigned.ipa"
+
+      - name: Build OSS upload tree and manifests
+        run: |
+          set -euo pipefail
+          python3 deploy/oss/build_oss_release.py \
+            --version "$APP_VERSION" \
+            --dist dist \
+            --out upload-oss \
+            --released-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          python3 -m json.tool upload-oss/software-source.json >/dev/null
+          python3 -m json.tool upload-oss/ios-latest.json >/dev/null
+          python3 -m json.tool upload-oss/android-latest.json >/dev/null
+          find upload-oss -maxdepth 3 -type f -printf '%P  %s bytes\n' | sort
+
+      - name: Publish to Aliyun OSS
+        env:
+          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
+        run: |
+          set -euo pipefail
+          # Pinned ossutil v1.7.18 linux-amd64, same binary digest as the existing fryappstore release pipeline.
+          OSSUTIL_SHA256="c0d1c40cb406ae2295a4d1e6a8a0aef8b4319d609c6b8acd742348c88734b697"
+          curl -fsSL --retry 3 https://gosspublic.alicdn.com/ossutil/1.7.18/ossutil64 -o ossutil
+          printf '%s  %s\n' "$OSSUTIL_SHA256" ossutil | sha256sum -c -
+          chmod +x ossutil
+          ./ossutil config -e oss-cn-beijing.aliyuncs.com -i "$OSS_ACCESS_KEY_ID" -k "$OSS_ACCESS_KEY_SECRET"
+          ./ossutil cp -rf upload-oss/ oss://fryappstore/dsh-pocket/
+
+      - name: Verify public OSS artifacts
+        run: |
+          set -euo pipefail
+          python3 deploy/oss/verify_oss_release.py \
+            --version "$APP_VERSION" \
+            --base-url "https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket"
+
+      - name: Write run summary
+        run: |
+          {
+            echo "### DSH Pocket $APP_VERSION published to OSS"
+            echo ""
+            echo "- Third-party software source JSON: https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/software-source.json"
+            echo "- iOS latest JSON: https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/ios-latest.json"
+            echo "- Android latest JSON: https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/android-latest.json"
+          } >> "$GITHUB_STEP_SUMMARY"
