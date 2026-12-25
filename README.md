@@ -467,7 +467,8 @@ curl.exe -sS -o NUL -w "%{http_code}`n" https://fdx.flyingfry.cc/api/trpc/ping  
 - 根因：DSH `approval/request` 一旦经 Remote 转发给桌面 UI，桌面端会在本地保留 PendingApproval 直到它自己作答；其它应答者（手机）先返回 `allowed-once` 不会撤回那张卡片。桥接之前同时 `next()` 转发桌面，所以产生了残留。
 - 修复：手机在宽限内作答时不再调用桌面应答者（桌面从未看到请求，也就没有残留弹窗）；默认宽限 20 秒（有手机 SSE 时），超时先撤回手机卡片再转交桌面，此后旧 ID 返回 404；桌面不可用则重新展示给手机。无手机 SSE 时宽限缩短为约 1.5 秒。
 - 测试：`tools/tests/approvals.test.mjs` 更新为 **8 permission/approval checks passed**，新增“手机宽限内作答时桌面应答者调用次数为 0”和“宽限后手机卡片撤回、转交桌面、旧 ID 提交 404”两项。其余非浏览器测试（bridge/files/uploads/quota/models/对比度）回归通过。发布时 DSH 沙箱阻止 Node 子进程启动 Edge，`permission-flow` 的 UI 断言（含新增的自动转交提示）本轮没有重新运行；`docs/PERMISSIONS-APPROVALS.md` 已如实记录。
-- Android APK 1.2.4 (versionCode 13) 本地构建成功：**74,139 字节**，SHA-256 `D8A7DF77451F96932675F66FD5DC482F2B056FC2970E33A1B28B0F82527D800E`；iOS Actions 与 OSS 发布待填入。
+- `ios-v1.2.4` 标签的 [Release 构建 run 51785628142](https://github.com/locolocoer/dsh-bridge/actions/runs/51785628142) **成功**并创建 GitHub Release。Android APK 1.2.4 (versionCode 13) 本地构建成功：**74,139 字节**，SHA-256 `D8A7DF77451F96932675F66FD5DC482F2B056FC2970E33A1B28B0F82527D800E`。
+- 官方 [GitHub Release IPA](https://github.com/locolocoer/dsh-bridge/releases/download/ios-v1.2.4/DSH-Pocket-iOS-1.2.4-unsigned.ipa)：**433,578 字节，SHA-256 `1C5FBF663B5B70F00D2708828C524705B2419FBF918368BA743D3C34715DAF3C`**。Bundle `cn.dsh.pocket` **1.2.4 (13)**、arm64、无签名，`verify-ios-ipa.py` 全部通过。
 
 **1.2.3 验证记录（模型与推理等级）**：
 
