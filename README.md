@@ -372,7 +372,11 @@ curl.exe -sS -o NUL -w "%{http_code}`n" https://fdx.flyingfry.cc/api/trpc/ping  
 
 **1.1.6 验证记录**：
 
-- 待 iOS Actions 构建与 OSS 发布后填入实际 run id、IPA/APK 哈希与公网回读结果；本版修复上传失败（含旧后端 404）时界面停在“上传中… 99%”的错误回调问题，并加入失败态端到端回归。
+- `ios-v1.1.6` 标签的 [Release 构建 run 51757363269](https://github.com/locolocoer/dsh-bridge/actions/runs/51757363269) 与 `main` 构建 [51757359629](https://github.com/locolocoer/dsh-bridge/actions/runs/51757359629) **成功**并创建 GitHub Release。Android APK 1.1.6 (versionCode 8) 本地构建成功：**62,899 字节**，SHA-256 `5D53FBEF61A2851B6E5B042B4393D5B05DBDA109D41CA71514BA497F61B7251C`。
+- 官方 [GitHub Release IPA](https://github.com/locolocoer/dsh-bridge/releases/download/ios-v1.1.6/DSH-Pocket-iOS-1.1.6-unsigned.ipa)：**422,400 字节，SHA-256 `B613D2CA843D2638D67E3A8EDE6F70390AE20E81658F26443ED76CDE69D9184D`**。Bundle `cn.dsh.pocket` **1.1.6 (8)**、arm64、无签名，`verify-ios-ipa.py` 全部通过。
+- 上传修复回归：`tools/upload-flow.mjs` 新增“上传被拒绝时退出 99% 状态、显示点按重试、发送按钮保持禁用”的端到端断言并通过；`uploads.test.mjs` 8 项通过。现场复现：旧 live 桥接 v1.1.1 的 `/uploads` 返回 404 时，v1.1.5 前端确实停在“上传中… 99%”；v1.1.6 前端会变为“上传失败 · 点按重试”并提示电脑端 DSH 需完全退出重开。
+- 其他回归（文件访问 6 项、`file-access-flow`、HIG 对比度 42/42、`hig-audit` 等）沿用 v1.1.5 通过的版本；本次前端改动仅涉及上传 XHR 的错误回调与提示文案。
+- **OSS 发布**：`oss-v1.1.6` 标签的 Publish OSS release 待填入实际 run id 与公网回读结果。
 
 **1.1.5 验证记录（手机上传图片/文件）**：
 

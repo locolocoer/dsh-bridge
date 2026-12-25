@@ -379,7 +379,9 @@ try {
           notified = true
         }
       }
-      if (text.includes('event: changed')) break
+      // A background preview-refresh notification can share the stream; wait
+      // for the explicit sess-1 change instead of stopping at any changed event.
+      if (text.includes('event: changed') && text.includes('"sess-1"')) break
     }
     assert.match(text, /event: hello/)
     assert.match(text, /event: changed/)
