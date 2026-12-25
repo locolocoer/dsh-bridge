@@ -30,7 +30,7 @@ GitHub 仓库：<https://github.com/locolocoer/dsh-bridge>
 - iOS 手动下载 ZIP：<https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.1.6/DSH-Pocket-iOS-1.1.6-unsigned.ipa.zip>
 - Android 手动下载 ZIP：<https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.1.6/DSH-Pocket-Android-1.1.6.apk.zip>
 
-`software-source.json` 已在 OSS 上实际发布并通过回读校验（v1.1.6 的 Publish OSS release 见验证记录）：`latestVersion: 1.1.6`、Bundle `cn.dsh.pocket`、`signed: false`、iOS `.ipa.bin` 与 Android `.apk.zip` 哈希全部一致。OSS 默认域名禁止直接下载 `.apk` / `.ipa`，所以对外提供 ZIP 包装；iOS 软件源下载地址指向同字节的 `.ipa.bin`。
+`software-source.json` 已在 OSS 上实际发布并通过回读校验（[Publish OSS release run 51757875103](https://github.com/locolocoer/dsh-bridge/actions/runs/51757875103)）：`latestVersion: 1.1.6`、Bundle `cn.dsh.pocket`、`signed: false`、iOS `.ipa.bin` 与 Android `.apk.zip` 哈希全部一致。OSS 默认域名禁止直接下载 `.apk` / `.ipa`，所以对外提供 ZIP 包装；iOS 软件源下载地址指向同字节的 `.ipa.bin`。
 
 > 这是**第三方软件源 JSON**，不是官方 Apple App Store 安装源。DSH Pocket 没有上架 App Store（`signed:false`、无 App Store Connect 记录）；官方查询 JSON `https://itunes.apple.com/lookup?bundleId=cn.dsh.pocket&country=cn` 当前返回 `resultCount: 0`。导入源后可以用轻松签/全能签/AltStore 等以你的 Apple ID 重签安装。
 
@@ -376,7 +376,7 @@ curl.exe -sS -o NUL -w "%{http_code}`n" https://fdx.flyingfry.cc/api/trpc/ping  
 - 官方 [GitHub Release IPA](https://github.com/locolocoer/dsh-bridge/releases/download/ios-v1.1.6/DSH-Pocket-iOS-1.1.6-unsigned.ipa)：**422,400 字节，SHA-256 `B613D2CA843D2638D67E3A8EDE6F70390AE20E81658F26443ED76CDE69D9184D`**。Bundle `cn.dsh.pocket` **1.1.6 (8)**、arm64、无签名，`verify-ios-ipa.py` 全部通过。
 - 上传修复回归：`tools/upload-flow.mjs` 新增“上传被拒绝时退出 99% 状态、显示点按重试、发送按钮保持禁用”的端到端断言并通过；`uploads.test.mjs` 8 项通过。现场复现：旧 live 桥接 v1.1.1 的 `/uploads` 返回 404 时，v1.1.5 前端确实停在“上传中… 99%”；v1.1.6 前端会变为“上传失败 · 点按重试”并提示电脑端 DSH 需完全退出重开。
 - 其他回归（文件访问 6 项、`file-access-flow`、HIG 对比度 42/42、`hig-audit` 等）沿用 v1.1.5 通过的版本；本次前端改动仅涉及上传 XHR 的错误回调与提示文案。
-- **OSS 发布**：`oss-v1.1.6` 标签的 Publish OSS release 待填入实际 run id 与公网回读结果。
+- **OSS 发布**：`oss-v1.1.6` 标签的 [Publish OSS release run 51757875103](https://github.com/locolocoer/dsh-bridge/actions/runs/51757875103) 全步骤成功。本地运行 `deploy/oss/verify_oss_release.py --version 1.1.6`：统一软件源、iOS/Android feeds、ZIP 包装、IPA `.ipa.bin`、图标和 12 张截图全部通过公网回读校验；`software-source.json` 当前 `latestVersion: 1.1.6`、`build: 8`、Android versionCode `8`。
 
 **1.1.5 验证记录（手机上传图片/文件）**：
 
