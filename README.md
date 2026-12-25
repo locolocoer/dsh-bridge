@@ -30,7 +30,7 @@ GitHub 仓库：<https://github.com/locolocoer/dsh-bridge>
 - iOS 手动下载 ZIP：<https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.2.2/DSH-Pocket-iOS-1.2.2-unsigned.ipa.zip>
 - Android 手动下载 ZIP：<https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.2.2/DSH-Pocket-Android-1.2.2.apk.zip>
 
-`software-source.json` 已在 OSS 上实际发布并通过回读校验（v1.2.2 的 Publish OSS release 见验证记录）：`latestVersion: 1.2.2`、Bundle `cn.dsh.pocket`、`signed: false`、iOS `.ipa.bin` 与 Android `.apk.zip` 哈希全部一致。OSS 默认域名禁止直接下载 `.apk` / `.ipa`，所以对外提供 ZIP 包装；iOS 软件源下载地址指向同字节的 `.ipa.bin`。
+`software-source.json` 已在 OSS 上实际发布并通过回读校验（[Publish OSS release run 51771290437](https://github.com/locolocoer/dsh-bridge/actions/runs/51771290437)）：`latestVersion: 1.2.2`、Bundle `cn.dsh.pocket`、`signed: false`、iOS `.ipa.bin` 与 Android `.apk.zip` 哈希全部一致。OSS 默认域名禁止直接下载 `.apk` / `.ipa`，所以对外提供 ZIP 包装；iOS 软件源下载地址指向同字节的 `.ipa.bin`。
 
 > 这是**第三方软件源 JSON**，不是官方 Apple App Store 安装源。DSH Pocket 没有上架 App Store（`signed:false`、无 App Store Connect 记录）；官方查询 JSON `https://itunes.apple.com/lookup?bundleId=cn.dsh.pocket&country=cn` 当前返回 `resultCount: 0`。导入源后可以用轻松签/全能签/AltStore 等以你的 Apple ID 重签安装。
 
@@ -429,7 +429,7 @@ curl.exe -sS -o NUL -w "%{http_code}`n" https://fdx.flyingfry.cc/api/trpc/ping  
 - `tools/tests/quota.test.mjs`：**5 quota checks passed**；`tools/quota-flow.mjs`：**QUOTA FLOW PASSED**（模拟账号服务下的手机视口：账号名/脱敏联系方式、充值/赠金余额格式、更新时间、用量/充值链接、44×44 刷新、刷新后更新、`<$0.01`、未登录状态隐藏余额与链接、无 JS/控制台错误）。
 - 全量回归：`bridge.test.mjs` 19 项、`files.test.mjs` 6 项、`uploads.test.mjs` 8 项、`approvals.test.mjs` 7 项、`quota.test.mjs` 5 项、`check-contrast` 42/42、`hig-audit`、`upload-flow`、`file-access-flow`、`permission-flow`、`quota-flow`、`workspace-flow`、`file-flow`、`ios-bridge-flow`、`path-prefix-flow` 全部通过；`permission-flow` 重新验证权限胶囊、“排队发送”与提示同一行并生成截图 `22-composer-controls.png`，设置额度截图 `23-quota-settings.png` 已加入 OSS。
 - 额度只读接口 `GET /api/account/quota` 通过 Host `deepseekAccount.getState/getProfile/getBalance` 读取；不向手机返回 token/cookie/原始平台响应；未登录或凭证失效不查询余额；桥接 `< 1.2.2` 时手机显示“需要重启并更新 DSH”，不会发新接口请求。
-- **OSS 发布**：`oss-v1.2.2` 标签的 Publish OSS release 待填入实际 run id 与 17 张截图回读结果。
+- **OSS 发布**：`oss-v1.2.2` 标签的 [Publish OSS release run 51771290437](https://github.com/locolocoer/dsh-bridge/actions/runs/51771290437) 全步骤成功。本地运行 `deploy/oss/verify_oss_release.py --version 1.2.2`：统一软件源、iOS/Android feeds、ZIP 包装、IPA `.ipa.bin`、图标和 17 张截图（含 `22-composer-controls.png`、`23-quota-settings.png`）全部通过公网回读校验；`software-source.json` 当前 `latestVersion: 1.2.2`、`build: 11`、Android versionCode `11`。
 
 **1.2.1 验证记录**：
 
