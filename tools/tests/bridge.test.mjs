@@ -67,7 +67,7 @@ const fakeController = {
 
 const bridge = new Bridge({
   controller: fakeController,
-  config: { port: 0, stateDir: tmp, serverName: 'Test Workstation', host: '127.0.0.1' },
+  config: { port: 0, adminPort: 0, stateDir: tmp, serverName: 'Test Workstation', host: '127.0.0.1' },
   rootDir: path.join(root, 'plugin'),
   version: '1.0.0-test',
   dshVersion: '0.3.0-test',
@@ -98,9 +98,16 @@ try {
   await bridge.start()
   stubNetwork()
   const base = `http://127.0.0.1:${bridge.port}`
+  const adminBase = `http://127.0.0.1:${bridge.adminPort}`
 
   async function json(pathname, options = {}) {
     const response = await fetch(`${base}${pathname}`, options)
+    const body = await response.json().catch(() => ({}))
+    return { response, body }
+  }
+
+  async function adminJson(pathname, options = {}) {
+    const response = await fetch(`${adminBase}${pathname}`, options)
     const body = await response.json().catch(() => ({}))
     return { response, body }
   }
@@ -125,15 +132,17 @@ try {
   })
 
   await test('admin page and API work on loopback with admin header', async () => {
-    const page = await fetch(`${base}/pair`)
+    assert.equal(bridge.adminServer.address().address, '127.0.0.1')
+    const page = await fetch(`${adminBase}/pair`)
     assert.equal(page.status, 200)
     assert.match(await page.text(), /把 DSH 放进口袋/)
-    const info = await json('/api/admin/info')
+    const info = await adminJson('/api/admin/info')
     assert.equal(info.response.status, 200)
     assert.equal(info.body.server.name, 'Test Workstation')
-    const noHeader = await json('/api/admin/pair-code', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+    assert.equal(info.body.loopbackUrl, adminBase + '/pair')
+    const noHeader = await adminJson('/api/admin/pair-code', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
     assert.equal(noHeader.response.status, 403)
-    const result = await json('/api/admin/pair-code', {
+    const result = await adminJson('/api/admin/pair-code', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-DSHP-Admin': '1' },
       body: '{}',
@@ -146,9 +155,52 @@ try {
     assert.match(result.body.urls[0].webLink, /\/m\/#pair=/)
   })
 
+  await test('public URL creates a remote-first pairing entry and reads public-url.txt', async () => {
+    bridge.config.publicUrl = 'https://pocket.example.test/some/path'
+    let result = await adminJson('/api/admin/pair-code', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-DSHP-Admin': '1' },
+      body: JSON.stringify({ force: true }),
+    })
+    assert.equal(result.response.status, 200)
+    assert.equal(result.body.urls[0].url, 'https://pocket.example.test')
+    assert.equal(result.body.urls[0].public, true)
+    assert.equal(result.body.urls[0].insecure, false)
+    assert.match(result.body.urls[0].appLink, /^dshpocket:\/\/pair\?url=https%3A%2F%2Fpocket\.example\.test&code=/)
+    assert.match(result.body.urls[0].webLink, /^https:\/\/pocket\.example\.test\/m\/#pair=/)
+    assert.equal(result.body.urls[1].url, `http://192.168.1.50:${bridge.port}`)
+    assert.equal(result.body.selectedUrl, 'https://pocket.example.test')
+    assert.equal(result.body.publicInsecure, false)
+    adminCode = result.body.code
+
+    const file = path.join(tmp, 'public-url.txt')
+    bridge.config.publicUrl = ''
+    fs.writeFileSync(file, 'http://frp.example.test/ignored/path\n', 'utf8')
+    result = await adminJson('/api/admin/pair-code', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-DSHP-Admin': '1' },
+      body: JSON.stringify({ force: true }),
+    })
+    assert.equal(result.body.urls[0].url, 'http://frp.example.test')
+    assert.equal(result.body.urls[0].public, true)
+    assert.equal(result.body.urls[0].insecure, true)
+    assert.equal(result.body.publicInsecure, true)
+    assert.equal(result.body.publicUrl, 'http://frp.example.test')
+    adminCode = result.body.code
+    fs.rmSync(file, { force: true })
+    result = await adminJson('/api/admin/pair-code', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-DSHP-Admin': '1' },
+      body: JSON.stringify({ force: true }),
+    })
+    assert.equal(result.body.urls.length, 1)
+    assert.equal(result.body.urls[0].url, `http://192.168.1.50:${bridge.port}`)
+    adminCode = result.body.code
+  })
+
   await test('admin endpoints reject rebinding Host and cross-origin preflight', async () => {
     const rebindingStatus = await new Promise((resolve, reject) => {
-      const request = http.request({ host: '127.0.0.1', port: bridge.port, path: '/api/admin/devices', method: 'GET', headers: { Host: 'attacker.example' } }, (response) => {
+      const request = http.request({ host: '127.0.0.1', port: bridge.adminPort, path: '/api/admin/devices', method: 'GET', headers: { Host: 'attacker.example' } }, (response) => {
         response.resume()
         resolve(response.statusCode)
       })
@@ -156,9 +208,24 @@ try {
       request.end()
     })
     assert.equal(rebindingStatus, 403)
-    const preflight = await fetch(`${base}/api/admin/pair-code`, { method: 'OPTIONS', headers: { Origin: 'http://attacker.example' } })
+    const preflight = await fetch(`${adminBase}/api/admin/pair-code`, { method: 'OPTIONS', headers: { Origin: 'http://attacker.example' } })
     assert.equal(preflight.status, 403)
     assert.equal(preflight.headers.get('access-control-allow-origin'), null)
+  })
+
+  await test('public listener (FRP path) never exposes admin routes, even from loopback', async () => {
+    const pairPage = await json('/pair')
+    assert.equal(pairPage.response.status, 404)
+    const adminInfo = await json('/api/admin/info')
+    assert.equal(adminInfo.response.status, 404)
+    const adminCodeResponse = await json('/api/admin/pair-code', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-DSHP-Admin': '1', Host: '127.0.0.1:47822' },
+      body: '{}',
+    })
+    assert.equal(adminCodeResponse.response.status, 404)
+    const adminInfoWithTokenLater = await fetch(`${base}/api/admin/devices`, { headers: { Authorization: 'Bearer invalid-token' } })
+    assert.equal(adminInfoWithTokenLater.status, 404)
   })
 
   await test('wrong pairing code is rejected and rate limited', async () => {
@@ -326,11 +393,11 @@ try {
   })
 
   await test('admin lists devices and revocation invalidates the token', async () => {
-    const list = await json('/api/admin/devices')
+    const list = await adminJson('/api/admin/devices')
     assert.equal(list.response.status, 200)
     assert.equal(list.body.devices.length, 1)
     assert.equal(list.body.devices[0].name, '测试手机')
-    const revoked = await json('/api/admin/revoke', {
+    const revoked = await adminJson('/api/admin/revoke', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-DSHP-Admin': '1' },
       body: JSON.stringify({ deviceId }),

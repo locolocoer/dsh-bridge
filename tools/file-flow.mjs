@@ -6,10 +6,11 @@ import { launchEdge, closeEdge, sleep } from './cdp.mjs'
 const here = path.dirname(fileURLToPath(import.meta.url))
 const root = path.resolve(here, '..')
 const base = 'http://127.0.0.1:47821'
+const adminBase = 'http://127.0.0.1:47822'
 const adminHeaders = { 'Content-Type': 'application/json', 'X-DSHP-Admin': '1' }
 
 async function admin(pathname, options = {}) {
-  const response = await fetch(base + pathname, { ...options, headers: { ...adminHeaders, ...(options.headers || {}) } })
+  const response = await fetch(adminBase + pathname, { ...options, headers: { ...adminHeaders, ...(options.headers || {}) } })
   const body = await response.json().catch(() => ({}))
   if (!response.ok) throw new Error(`admin ${pathname}: ${response.status} ${JSON.stringify(body)}`)
   return body

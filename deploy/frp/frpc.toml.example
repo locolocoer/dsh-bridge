@@ -1,0 +1,25 @@
+# DSH Pocket + FRP HTTPS (https2http) example for frp v0.52+ (TOML config).
+# Replace every angle-bracket placeholder. Do not commit your real auth.token or certificates.
+
+serverAddr = "<YOUR_SERVER_PUBLIC_ADDRESS>"
+serverPort = 7000
+
+auth.method = "token"
+auth.token = "<YOUR_FRPS_AUTH_TOKEN>"
+
+# Optional; enable only if your frps is configured for TLS control connections too.
+# transport.tls.enable = true
+
+[[proxies]]
+name = "dsh-pocket-https"
+type = "https"
+customDomains = ["<YOUR_DOMAIN>"]
+
+[proxies.plugin]
+type = "https2http"
+# The loopback public API port of the DSH Pocket bridge (not the admin port 47822).
+localAddr = "127.0.0.1:47821"
+# Certificate files live on the Windows PC where frpc runs.
+crtPath = "C:/frp/certs/<YOUR_DOMAIN>/fullchain.pem"
+keyPath = "C:/frp/certs/<YOUR_DOMAIN>/privkey.pem"
+hostHeaderRewrite = "127.0.0.1"

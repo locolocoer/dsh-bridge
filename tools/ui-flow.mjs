@@ -6,11 +6,12 @@ import { launchEdge, closeEdge, sleep } from './cdp.mjs'
 const here = path.dirname(fileURLToPath(import.meta.url))
 const root = path.resolve(here, '..')
 const base = process.env.DSH_POCKET_URL || 'http://127.0.0.1:47821'
+const adminBase = process.env.DSH_POCKET_ADMIN_URL || 'http://127.0.0.1:47822'
 const screenshots = path.join(root, 'screenshots')
 fs.mkdirSync(screenshots, { recursive: true })
 
 async function admin(pathname, options = {}) {
-  const response = await fetch(base + pathname, {
+  const response = await fetch(adminBase + pathname, {
     ...options,
     headers: { 'Content-Type': 'application/json', 'X-DSHP-Admin': '1', ...(options.headers || {}) },
   })

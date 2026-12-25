@@ -27,7 +27,7 @@
     <section class="intro">
       <p class="kicker">本机桥接 · 私人连接</p>
       <h1>把 DSH 放进口袋。</h1>
-      <p class="lede">在手机上看会话、读进度、继续发消息。连接只经过你自己的 Wi-Fi，不经过云端中转。</p>
+      <p class="lede">在手机上看会话、读进度、继续发消息。在家走 Wi-Fi，出门走你自己的 FRP + HTTPS 公网入口，不经过第三方中转。</p>
     </section>
 
     <div class="console-grid">
@@ -47,12 +47,13 @@
 
         <div class="field-row">
           <label for="urlSelect">电脑的网络地址</label>
-          <span id="urlHint" class="field-hint">手机需要和电脑在同一网络</span>
+          <span id="urlHint" class="field-hint">同一 Wi-Fi 选局域网；外网请先配置 FRP</span>
         </div>
         <div class="select-shell">
           <select id="urlSelect" aria-label="电脑的网络地址"></select>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
         </div>
+        <div id="remoteNote" class="remote-note" hidden></div>
 
         <div class="connect-stage">
           <div class="qr-column">
@@ -84,7 +85,7 @@
             </div>
             <div class="divider"></div>
             <ol class="howto">
-              <li><span>1</span><p>让手机和电脑连接同一个 Wi-Fi。</p></li>
+              <li><span>1</span><p>同一 Wi-Fi 选局域网；外网使用请先按 README 配置 FRP + HTTPS。</p></li>
               <li><span>2</span><p id="howtoStepTwo">用手机相机扫描二维码，或打开 DSH Pocket App 手动填入右侧地址和配对码。</p></li>
               <li><span>3</span><p>配对成功后，手机会记住这台电脑。下次打开即可直接继续对话。</p></li>
             </ol>
@@ -136,15 +137,15 @@
             <svg viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 2.8 8.6 7 10 4.2-1.4 7-5.5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg>
           </div>
           <div>
-            <strong>只为你的局域网而生</strong>
-            <p>配对码 10 分钟内有效、仅可使用一次；不暴露终端、文件或账号凭据。请勿在公共 Wi-Fi 使用或把端口映射到公网。</p>
+            <strong>只为你的网络而生</strong>
+            <p>配对码 10 分钟内有效、仅可使用一次；不暴露终端、文件或账号凭据。公网访问请用 FRP HTTPS（https2http），不要映射管理端口 47822。</p>
           </div>
         </div>
       </section>
     </div>
 
     <footer class="footer">
-      <span>DSH POCKET BRIDGE <b>v<span id="bridgeVersion">1.0.0</span></b></span>
+      <span>DSH POCKET BRIDGE <b>v<span id="bridgeVersion">1.1.0</span></b></span>
       <span class="footer-sep"></span>
       <span>连接留在你的网络里</span>
     </footer>

@@ -115,6 +115,11 @@ h1 { margin: 0 0 18px; font-size: clamp(42px, 5.4vw, 76px); line-height: 1.05; l
   background: #fff; font-size: 13px; font-weight: 560; cursor: pointer;
 }
 .select-shell svg { position: absolute; right: 14px; top: 13px; width: 20px; height: 20px; fill: none; stroke: var(--teal); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.remote-note { margin: -11px 0 19px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: #f4f6f2; color: var(--ink-soft); font-size: 12px; line-height: 1.65; }
+.remote-note.is-good { border-color: #c3e1d5; background: #edf7f2; color: #185d4f; }
+.remote-note.is-good::before { content: "HTTPS  ·  "; font: 700 10px/1.65 var(--font-mono); letter-spacing: .04em; }
+.remote-note.is-warn { border-color: #f0d1bc; background: var(--amber-soft); color: #84451f; }
+.remote-note.is-warn::before { content: "注意  ·  "; font-weight: 720; }
 
 .connect-stage { display: grid; grid-template-columns: minmax(220px, .95fr) minmax(210px, 1.05fr); gap: 28px; align-items: start; }
 .mode-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin-bottom: 12px; border-radius: 12px; background: #edf1ec; }

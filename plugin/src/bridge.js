@@ -45,6 +45,9 @@ const DEFAULT_CONFIG = {
   host: '0.0.0.0',
   port: 47821,
   portRetries: 12,
+  adminPort: 47822,
+  adminPortRetries: 12,
+  publicUrl: '',
   serverName: '',
   pairTtlMs: 10 * 60 * 1000,
   readTimeoutMs: 30_000,
@@ -86,6 +89,19 @@ function isLoopbackHost(hostHeader) {
     value = value.replace(/:\d+$/, '')
   }
   return LOOPBACK_NAMES.has(value) || value.startsWith('127.')
+}
+
+function normalizePublicOrigin(value) {
+  const raw = String(value ?? '').trim()
+  if (!raw || raw.length > 4096) return ''
+  try {
+    const url = new URL(raw)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return ''
+    if (url.username || url.password) return ''
+    return url.origin
+  } catch {
+    return ''
+  }
 }
 
 function privateAddressRank(address) {
@@ -175,6 +191,9 @@ export class Bridge {
       host: typeof config.host === 'string' && config.host.trim() ? config.host.trim() : DEFAULT_CONFIG.host,
       port: Number.isInteger(config.port) && config.port >= 0 && config.port <= 65535 ? config.port : DEFAULT_CONFIG.port,
       portRetries: Number.isInteger(config.portRetries) && config.portRetries >= 0 ? Math.min(config.portRetries, 50) : DEFAULT_CONFIG.portRetries,
+      adminPort: Number.isInteger(config.adminPort) && config.adminPort >= 0 && config.adminPort <= 65535 ? config.adminPort : DEFAULT_CONFIG.adminPort,
+      adminPortRetries: Number.isInteger(config.adminPortRetries) && config.adminPortRetries >= 0 ? Math.min(config.adminPortRetries, 50) : DEFAULT_CONFIG.adminPortRetries,
+      publicUrl: typeof config.publicUrl === 'string' ? config.publicUrl.trim() : '',
       pairTtlMs: Number.isFinite(config.pairTtlMs) && config.pairTtlMs >= 30_000 ? Math.min(config.pairTtlMs, 60 * 60 * 1000) : DEFAULT_CONFIG.pairTtlMs,
       readTimeoutMs: Number.isFinite(config.readTimeoutMs) && config.readTimeoutMs >= 1000 ? config.readTimeoutMs : DEFAULT_CONFIG.readTimeoutMs,
       writeTimeoutMs: Number.isFinite(config.writeTimeoutMs) && config.writeTimeoutMs >= 1000 ? config.writeTimeoutMs : DEFAULT_CONFIG.writeTimeoutMs,
@@ -182,11 +201,16 @@ export class Bridge {
 
     this.packageDir = options.rootDir || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
     this.publicDir = path.join(this.packageDir, 'public')
-    this.version = options.version || '1.0.0'
+    this.version = options.version || '1.1.0'
     this.dshVersion = options.dshVersion || 'unknown'
     this.startedAt = Date.now()
     this.server = null
+    this.adminServer = null
     this.port = null
+    this.adminPort = null
+    // The pairing/admin listener is deliberately loopback-only and cannot be
+    // rebound by config. FRP/port forwarding must only target the public port.
+    this.adminHost = '127.0.0.1'
     this.closed = false
     this.sseClients = new Set()
     this.heartbeat = null
@@ -226,7 +250,50 @@ export class Bridge {
       dshVersion: this.dshVersion,
       apiVersion: API_VERSION,
       port: this.port,
+      publicUrl: this.resolvePublicUrl(),
     }
+  }
+
+  resolvePublicUrl() {
+    const candidates = [this.config.publicUrl, process.env.DSH_POCKET_PUBLIC_URL]
+    try {
+      const file = path.join(this.stateDir, 'public-url.txt')
+      if (fs.existsSync(file)) candidates.push(fs.readFileSync(file, 'utf8'))
+    } catch {}
+    for (const candidate of candidates) {
+      const origin = normalizePublicOrigin(candidate)
+      if (origin) return origin
+    }
+    return ''
+  }
+
+  remoteEntry() {
+    const publicUrl = this.resolvePublicUrl()
+    if (!publicUrl) return null
+    const secure = publicUrl.startsWith('https://')
+    return {
+      address: 'public',
+      name: '公网',
+      url: publicUrl,
+      label: `公网 · ${publicUrl.replace(/^https?:\/\//, '')}`,
+      public: true,
+      secure,
+      insecure: !secure,
+    }
+  }
+
+  adminPairUrl() {
+    return `http://127.0.0.1:${this.adminPort}/pair`
+  }
+
+  clientUrlEntries(lan = this.listNetworkUrls().lan) {
+    const entries = []
+    const remote = this.remoteEntry()
+    if (remote) entries.push(remote)
+    for (const item of lan) {
+      if (!entries.some((existing) => existing.url === item.url)) entries.push(item)
+    }
+    return entries
   }
 
   listNetworkUrls() {
@@ -267,8 +334,12 @@ export class Bridge {
       const runtime = {
         pid: process.pid,
         port: this.port,
+        adminPort: this.adminPort,
         host: this.config.host,
-        pairUrl: `${loopback.url}/pair`,
+        adminHost: this.adminHost,
+        pairUrl: this.adminPairUrl(),
+        adminPairUrl: this.adminPairUrl(),
+        publicUrl: this.resolvePublicUrl(),
         urls: lan,
         startedAt: this.startedAt,
         updatedAt: Date.now(),
@@ -283,52 +354,76 @@ export class Bridge {
   async start() {
     if (this.server) return this
     this.server = http.createServer((req, res) => {
-      this.handle(req, res).catch((error) => this.handleUnhandled(res, error))
+      this.handlePublicRequest(req, res).catch((error) => this.handleUnhandled(res, error))
     })
-    this.server.keepAliveTimeout = 65_000
-    this.server.headersTimeout = 70_000
-    this.server.requestTimeout = 0
-    this.server.on('clientError', (error, socket) => {
-      if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\n\r\n')
+    this.adminServer = http.createServer((req, res) => {
+      this.handleAdminRequest(req, res).catch((error) => this.handleUnhandled(res, error))
     })
-
-    let lastError = null
-    const firstPort = this.config.port
-    for (let offset = 0; offset <= this.config.portRetries; offset += 1) {
-      const port = firstPort === 0 ? 0 : firstPort + offset
-      try {
-        await new Promise((resolve, reject) => {
-          const onError = (error) => {
-            this.server.off('listening', onListening)
-            reject(error)
-          }
-          const onListening = () => {
-            this.server.off('error', onError)
-            resolve()
-          }
-          this.server.once('error', onError)
-          this.server.once('listening', onListening)
-          this.server.listen(port, this.config.host)
-        })
-        lastError = null
-        break
-      } catch (error) {
-        lastError = error
-        if (error && error.code === 'EADDRINUSE' && firstPort !== 0) continue
-        throw error
-      }
+    this.configureHttpServer(this.server)
+    this.configureHttpServer(this.adminServer)
+    this.port = await this.listenWithRetry(this.server, this.config.host, this.config.port, this.config.portRetries)
+    try {
+      this.adminPort = await this.listenWithRetry(this.adminServer, this.adminHost, this.config.adminPort, this.config.adminPortRetries)
+    } catch (error) {
+      await new Promise((resolve) => {
+        this.server.close(() => resolve())
+        this.server.closeAllConnections?.()
+      })
+      this.server = null
+      this.adminServer = null
+      throw error
     }
-    if (lastError) throw lastError
-    const address = this.server.address()
-    this.port = typeof address === 'object' && address ? address.port : firstPort
     this.writeRuntime()
     this.heartbeat = setInterval(() => {
       for (const client of this.sseClients) this.writeSse(client, 'ping', { at: Date.now() })
     }, 20_000)
     this.heartbeat.unref?.()
-    this.log(`bridge ready on ${this.config.host}:${this.port}`)
-    this.log(`pairing page: http://127.0.0.1:${this.port}/pair`)
+    this.log(`public bridge ready on ${this.config.host}:${this.port}`)
+    this.log(`loopback admin ready on ${this.adminHost}:${this.adminPort}`)
+    this.log(`pairing page: ${this.adminPairUrl()}`)
+    const publicUrl = this.resolvePublicUrl()
+    if (publicUrl) this.log(`remote public URL: ${publicUrl}${publicUrl.startsWith('https://') ? '' : ' (WARNING: not HTTPS)'}`)
     return this
+  }
+
+  configureHttpServer(server) {
+    server.keepAliveTimeout = 65_000
+    server.headersTimeout = 70_000
+    server.requestTimeout = 0
+    server.on('clientError', (error, socket) => {
+      if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\n\r\n')
+    })
+  }
+
+  listenWithRetry(server, host, firstPort, retries) {
+    return new Promise((resolve, reject) => {
+      let offset = 0
+      const attempt = () => {
+        const port = firstPort === 0 ? 0 : firstPort + offset
+        if (port > 65535) {
+          reject(new Error(`no free port at ${host}:${firstPort}`))
+          return
+        }
+        const onError = (error) => {
+          server.off('listening', onListening)
+          if (error && error.code === 'EADDRINUSE' && firstPort !== 0 && offset < retries) {
+            offset += 1
+            setImmediate(attempt)
+            return
+          }
+          reject(error)
+        }
+        const onListening = () => {
+          server.off('error', onError)
+          const address = server.address()
+          resolve(typeof address === 'object' && address ? address.port : port)
+        }
+        server.once('error', onError)
+        server.once('listening', onListening)
+        server.listen(port, host)
+      }
+      attempt()
+    })
   }
 
   async close() {
@@ -342,15 +437,18 @@ export class Bridge {
       } catch {}
     }
     this.sseClients.clear()
-    if (this.server) {
-      const server = this.server
-      await new Promise((resolve) => {
-        server.close(() => resolve())
-        server.closeAllConnections?.()
-        setTimeout(resolve, 1000).unref?.()
-      })
-    }
+    const closeServer = (server) => new Promise((resolve) => {
+      if (!server) {
+        resolve()
+        return
+      }
+      server.close(() => resolve())
+      server.closeAllConnections?.()
+      setTimeout(resolve, 1000).unref?.()
+    })
+    await Promise.all([closeServer(this.server), closeServer(this.adminServer)])
     this.server = null
+    this.adminServer = null
   }
 
   handleUnhandled(res, error) {
@@ -381,61 +479,72 @@ export class Bridge {
     return isLoopbackAddress(req.socket?.remoteAddress) && isLoopbackHost(req.headers?.host)
   }
 
-  async handle(req, res) {
+  sendHealth(res) {
+    sendJson(res, 200, {
+      ok: true,
+      app: APP_ID,
+      apiVersion: API_VERSION,
+      version: this.version,
+      serverName: this.serverName,
+      dshVersion: this.dshVersion,
+      remoteAccess: Boolean(this.resolvePublicUrl()),
+      authRequired: true,
+    })
+  }
+
+  decodePath(url, res) {
+    try {
+      return decodeURIComponent(url.pathname)
+    } catch {
+      sendJson(res, 400, { error: 'bad_path', message: '请求地址格式不正确' })
+      return null
+    }
+  }
+
+  async handlePublicRequest(req, res) {
     this.setCommonHeaders(res)
     const method = (req.method || 'GET').toUpperCase()
     const url = new URL(req.url || '/', 'http://localhost')
-    let pathname
-    try {
-      pathname = decodeURIComponent(url.pathname)
-    } catch {
-      sendJson(res, 400, { error: 'bad_path', message: '请求地址格式不正确' })
-      return
-    }
+    const pathname = this.decodePath(url, res)
+    if (pathname === null) return
 
-    const adminRoute = pathname === '/pair' || pathname === '/pair/' || pathname.startsWith('/pair/assets/') || pathname.startsWith('/api/admin/')
-    if (!adminRoute && (pathname === '/api/health' || pathname.startsWith('/api/') || pathname === '/m' || pathname.startsWith('/m/'))) {
-      this.applyCors(req, res)
-    }
+    const corsPath = pathname === '/api/health' || pathname.startsWith('/api/') || pathname === '/m' || pathname.startsWith('/m/')
+    if (corsPath) this.applyCors(req, res)
 
     if (method === 'OPTIONS') {
-      if (pathname.startsWith('/api/admin/') || pathname.startsWith('/pair')) {
-        sendJson(res, 403, { error: 'forbidden', message: '不允许跨域访问配对管理接口' })
-      } else {
+      if (corsPath) {
         res.writeHead(204)
         res.end()
+      } else {
+        sendJson(res, 404, { error: 'not_found', message: '未找到该地址' })
       }
       return
     }
 
     if (pathname === '/') {
       if (method !== 'GET' && method !== 'HEAD') return sendJson(res, 405, { error: 'method_not_allowed' })
-      if (this.isAdminAllowed(req)) {
-        res.writeHead(302, { Location: '/pair', 'Cache-Control': 'no-store' })
-        res.end()
-      } else {
-        res.writeHead(302, { Location: '/m/', 'Cache-Control': 'no-store' })
-        res.end()
-      }
+      res.writeHead(302, { Location: '/m/', 'Cache-Control': 'no-store' })
+      res.end()
       return
     }
 
-    if (adminRoute || pathname === '/favicon.ico') {
-      await this.handleAdmin(req, res, url, pathname, method)
+    if (pathname === '/favicon.ico') {
+      res.writeHead(204, { 'Cache-Control': 'no-store' })
+      res.end()
+      return
+    }
+
+    // The public listener (including FRP-forwarded traffic) must never expose
+    // the pairing admin surface. This rejection happens before any Host or
+    // loopback-socket heuristics, so spoofing Host: 127.0.0.1 cannot bypass it.
+    if (pathname === '/pair' || pathname.startsWith('/pair/') || pathname.startsWith('/api/admin')) {
+      sendJson(res, 404, { error: 'not_found', message: '未找到该地址' })
       return
     }
 
     if (pathname === '/api/health') {
       if (method !== 'GET' && method !== 'HEAD') return sendJson(res, 405, { error: 'method_not_allowed' })
-      sendJson(res, 200, {
-        ok: true,
-        app: APP_ID,
-        apiVersion: API_VERSION,
-        version: this.version,
-        serverName: this.serverName,
-        dshVersion: this.dshVersion,
-        authRequired: true,
-      })
+      this.sendHealth(res)
       return
     }
 
@@ -462,6 +571,43 @@ export class Bridge {
     }
 
     sendJson(res, 404, { error: 'not_found', message: '未找到该地址' })
+  }
+
+  async handleAdminRequest(req, res) {
+    this.setCommonHeaders(res)
+    const method = (req.method || 'GET').toUpperCase()
+    const url = new URL(req.url || '/', 'http://localhost')
+    const pathname = this.decodePath(url, res)
+    if (pathname === null) return
+
+    if (!this.isAdminAllowed(req)) {
+      if (method === 'GET' && (pathname === '/pair' || pathname === '/pair/')) {
+        sendText(res, 403, '配对管理页面只能在这台电脑上通过 http://127.0.0.1 打开。手机上请使用 DSH Pocket。', 'text/plain; charset=utf-8')
+      } else {
+        sendJson(res, 403, { error: 'forbidden', message: '配对管理只能在这台电脑上访问' })
+      }
+      return
+    }
+
+    if (method === 'OPTIONS') {
+      sendJson(res, 403, { error: 'forbidden', message: '不允许跨域访问配对管理接口' })
+      return
+    }
+
+    if (pathname === '/') {
+      if (method !== 'GET' && method !== 'HEAD') return sendJson(res, 405, { error: 'method_not_allowed' })
+      res.writeHead(302, { Location: '/pair', 'Cache-Control': 'no-store' })
+      res.end()
+      return
+    }
+
+    if (pathname === '/api/health') {
+      if (method !== 'GET' && method !== 'HEAD') return sendJson(res, 405, { error: 'method_not_allowed' })
+      this.sendHealth(res)
+      return
+    }
+
+    await this.handleAdmin(req, res, url, pathname, method)
   }
 
   async handleAdmin(req, res, url, pathname, method) {
@@ -499,11 +645,11 @@ export class Bridge {
     }
 
     if (method === 'GET' && pathname === '/api/admin/info') {
-      const { lan, loopback } = this.listNetworkUrls()
+      const { lan } = this.listNetworkUrls()
       sendJson(res, 200, {
         server: this.serverInfo(),
-        urls: lan,
-        loopbackUrl: `${loopback.url}/pair`,
+        urls: this.clientUrlEntries(lan),
+        loopbackUrl: this.adminPairUrl(),
         stateDir: this.stateDir,
       })
       return
@@ -537,8 +683,8 @@ export class Bridge {
 
       if (pathname === '/api/admin/pair-code') {
         this.ensurePairCode(Boolean(body.force))
-        const { lan, loopback } = this.listNetworkUrls()
-        sendJson(res, 200, this.pairPayload(lan, loopback))
+        const { lan } = this.listNetworkUrls()
+        sendJson(res, 200, this.pairPayload(lan))
         return
       }
 
@@ -577,10 +723,12 @@ export class Bridge {
     return this.activePair
   }
 
-  pairPayload(lan = this.listNetworkUrls().lan, loopback = this.listNetworkUrls().loopback) {
+  pairPayload(lan = this.listNetworkUrls().lan) {
     const pair = this.activePair
     const code = pair ? formatPairCode(pair.code) : ''
-    const urls = lan.map((item) => {
+    const entries = this.clientUrlEntries(lan)
+    const remote = entries.find((item) => item.public) || null
+    const urls = entries.map((item) => {
       const encodedCode = encodeURIComponent(code)
       return {
         ...item,
@@ -594,11 +742,14 @@ export class Bridge {
       expiresAt: pair?.expiresAt || 0,
       ttlMs: this.config.pairTtlMs,
       urls,
-      loopbackUrl: `${loopback.url}/pair`,
+      loopbackUrl: this.adminPairUrl(),
       qrValue: urls[0]?.appLink || '',
       webQrValue: urls[0]?.webLink || '',
       selectedUrl: urls[0]?.url || '',
-      hasLan: urls.length > 0,
+      hasLan: lan.length > 0,
+      hasNetwork: urls.length > 0,
+      publicUrl: remote?.url || '',
+      publicInsecure: Boolean(remote && remote.insecure),
     }
   }
 
@@ -654,7 +805,7 @@ export class Bridge {
       device: { id: created.device.id, name: created.device.name, createdAt: created.device.createdAt },
       server: this.serverInfo(),
       apiVersion: API_VERSION,
-      urls: lan.map(({ address, name: interfaceName, url }) => ({ address, name: interfaceName, url })),
+      urls: this.clientUrlEntries(lan).map(({ address, name: interfaceName, url, public: isPublic }) => ({ address, name: interfaceName, url, public: Boolean(isPublic) })),
     })
   }
 

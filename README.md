@@ -2,14 +2,38 @@
 
 **把 DSH 放进口袋。** 一个连接你本机 DeepSeek Harness 的手机客户端：在手机上看会话、读进度、直接发消息，让电脑上的 DSH 继续干活。
 
-连接只经过你自己的 Wi-Fi / 局域网，不经过任何云端中转。项目包含 **Android APK、iOS 原生客户端（无签名 IPA，由 GitHub Actions 构建）**、手机浏览器版、本机 DSH 桥接插件和配对中心。
+**电脑不在身边也能用。** 不要求手机和电脑在同一个 Wi-Fi：在家可以局域网直连；在外通过你自有的 **FRP + HTTPS 域名** 访问公网入口。没有云端中转。
+
+项目包含 **Android APK、iOS 原生客户端（无签名 IPA，由 GitHub Actions 构建）**、手机浏览器版、本机 DSH 桥接插件和配对中心。
 
 GitHub 仓库：<https://github.com/locolocoer/dsh-bridge>
 
-- iOS 无签名 IPA：[GitHub Release `ios-v1.0.0`](https://github.com/locolocoer/dsh-bridge/releases/tag/ios-v1.0.0) · [本地副本](dist/DSH-Pocket-iOS-1.0.0-unsigned.ipa)
+- iOS 无签名 IPA：[GitHub Release `ios-v1.1.0`](https://github.com/locolocoer/dsh-bridge/releases/tag/ios-v1.1.0) · [本地副本](dist/DSH-Pocket-iOS-1.1.0-unsigned.ipa)
 - [iOS 打包工作流](https://github.com/locolocoer/dsh-bridge/actions/workflows/ios-unsigned.yml)
+- [FRP 公网远程访问详细指南](deploy/frp/README.md)
 
 ![DSH Pocket 配对中心](screenshots/00-pair-center.png)
+
+## 先理解：两种连接方式
+
+| 方式 | 适合 | 手机地址 | 传输 |
+|---|---|---|---|
+| 局域网直连 | 手机和电脑在同一个 Wi-Fi | `http://<电脑局域网IP>:47821` | 局域网 HTTP（可信 Wi-Fi） |
+| **FRP 公网远程** | 电脑在家/办公室，手机在 4G/5G 或任意 Wi-Fi | `https://<你的域名>` | HTTPS（推荐） |
+
+桥接有两个独立监听端口：
+
+- **47821（公网/客户端 API）**：只提供手机需要的 API 和手机网页；没有管理路由。FRP / 反向代理只映射这个端口。
+- **47822（本机管理/配对中心）**：固定只监听 `127.0.0.1`，不映射、不暴露到公网。**永远不要把 47822 放进 FRP。**
+
+公网远程配置见 [`deploy/frp/README.md`](deploy/frp/README.md)。简要流程：
+
+1. 服务器 `frps.toml` 已有（或新增）`vhostHTTPSPort = 443`；域名解析到服务器，证书在电脑上（推荐 FRP `https2http` 插件，由 frpc 在本机终止 TLS）。
+2. 电脑运行 `frpc.exe`，用 `type = "https"` + `[proxies.plugin] type = "https2http"` 把 `https://<域名>` 转发到 `127.0.0.1:47821`。示例见 [`deploy/frp/frpc.toml.example`](deploy/frp/frpc.toml.example)。
+3. 在电脑上执行 `powershell -ExecutionPolicy Bypass -File tools\set-public-url.ps1 -Url https://<域名>`，刷新配对中心；默认地址会变成 **公网 · <域名>**，二维码和配对链接都使用 HTTPS 公网地址。
+4. 用手机扫“公网”二维码（或把配对链接发到手机）完成配对。之后关掉手机 Wi-Fi，用移动网络打开 App 即可读取本机 DSH 会话、发送消息。
+
+> 重要安全边界：**公网端口 47821 上根本没有 `/pair`、`/api/admin/*` 路由**，即使通过 FRP 进来并伪造 `Host: 127.0.0.1` 也只会得到 404。管理面只在 `127.0.0.1:47822`，所以把 47821 交给 FRP 不会暴露配对管理页面。
 
 ## 立即开始
 
@@ -17,31 +41,41 @@ GitHub 仓库：<https://github.com/locolocoer/dsh-bridge>
 
 双击项目根目录的 **`打开配对中心.cmd`**，或在这台电脑的浏览器打开：
 
-<http://127.0.0.1:47821/pair>
+<http://127.0.0.1:47822/pair>
 
-> 插件已经安装并在当前 DSH 桌面版中启用，桥接正在本机 `0.0.0.0:47821` 监听。  
-> 如果 DSH 重启后 47821 被占用，桥接会自动换一个端口；`打开配对中心.cmd` 会读取最新端口。
+> 插件（v1.1.0）已安装并在当前 DSH 桌面版中启用：
+>
+> - 公网 API：`0.0.0.0:47821`（FRP 的目标）
+> - 本机管理：`127.0.0.1:47822`（配对中心）
+>
+> 如果端口被占用，桥接会顺延；`打开配对中心.cmd` 会读取 `runtime.json` 的实际端口。
 
 ### 2. 在手机上配对
 
 **Android（推荐，安装 APK）**
 
-1. 把 [`dist/DSH-Pocket-Android-1.0.0.apk`](dist/DSH-Pocket-Android-1.0.0.apk) 传到手机并安装（系统会提示允许“安装未知应用”）。
+1. 把 [`dist/DSH-Pocket-Android-1.1.0.apk`](dist/DSH-Pocket-Android-1.1.0.apk) 传到手机并安装（系统会提示允许“安装未知应用”）。
 2. 打开 **DSH Pocket**。首次打开会看到“把 DSH 带在身边”。
-3. 保持手机和电脑在同一个 Wi-Fi。在电脑配对中心保持 **App 扫码**，用手机相机扫描二维码；手机会通过 `dshpocket://pair?...` 打开 App 并自动配对。
-4. 如果相机没有自动打开 App：直接回到 App，在“电脑地址”填配对中心显示的地址（例如 `http://192.168.31.199:47821`），再填入 8 位配对码，点 **连接我的 DSH**。也可以复制配对中心的深链，再点 App 里的 **粘贴配对链接，自动填写**。
+3. 在配对中心的“电脑的网络地址”下拉框选择要长期使用的入口：
+   - **外网使用（推荐先配置好 FRP）**：选 **公网 · <域名>**，此时二维码和链接使用 `https://<域名>`；
+   - **只在家用**：选局域网地址，例如 `http://192.168.31.199:47821`。
+4. 保持 **App 扫码**，用手机相机扫描二维码；手机会通过 `dshpocket://pair?...` 打开 App 并自动配对。不在电脑旁时，可复制二维码下方的配对链接发到手机，在 App 首页点 **粘贴配对链接，自动填写**。
+5. 如果相机没有自动打开 App：在 App 的“电脑地址”填所选地址、再填 8 位配对码，点 **连接我的 DSH**。
+
+> 配对前请把电脑上的 `frpc` 和 DSH 都启动好，并确认公网 URL 的 `/api/health` 正常。配对时手机若在电脑旁，可以直接扫描屏幕；之后出门即可用移动网络。
 
 **iPhone（原生 App，无签名 IPA 需自行重签）**
 
-1. 下载 [`DSH-Pocket-iOS-1.0.0-unsigned.ipa`](dist/DSH-Pocket-iOS-1.0.0-unsigned.ipa)，或从 [GitHub Release](https://github.com/locolocoer/dsh-bridge/releases/tag/ios-v1.0.0) 下载。
+1. 下载 [`DSH-Pocket-iOS-1.1.0-unsigned.ipa`](dist/DSH-Pocket-iOS-1.1.0-unsigned.ipa)，或从 [GitHub Release](https://github.com/locolocoer/dsh-bridge/releases/tag/ios-v1.1.0) 下载。
 2. **无签名 IPA 不能直接安装**。请用 Sideloadly / AltStore / Xcode 等工具，以你自己的 Apple ID（免费账号约 7 天有效）或开发者证书重签名后安装到 iPhone；支持 TrollStore 等永久签名环境的设备也可直接使用该 IPA。
-3. 手机和电脑在同一 Wi-Fi，打开 **DSH Pocket**，用 App 配对：在电脑配对中心点 **App 扫码**，用相机扫描 `dshpocket://pair?...`；如果扫码没有打开 App，就在 App 中手动填电脑地址与配对码，或复制配对链接后在 App 首页点“粘贴配对链接”。iOS 首次访问局域网会弹出“本地网络”权限，请选择允许；读取剪贴板时允许“粘贴”。
+3. 打开 **DSH Pocket**，在配对中心选择 **公网 · <域名>**（外网使用）或局域网地址，点 **App 扫码**；扫不开时手动填地址与配对码，或复制配对链接后在 App 首页点“粘贴配对链接”。iOS 读取剪贴板时请允许“粘贴”；系统询问“本地网络”权限时（局域网配对或访问本地地址时需要）请允许。
+4. 外网配对走的是公网 HTTPS 地址，**不要求手机和电脑在同一 Wi-Fi**。
 
 原生 iOS 客户端特性：iOS 15+、arm64、WKWebView + 共享手机界面、`dshpocket://` 深链、原生剪贴板桥、原生 `confirm/prompt` 对话框、键盘避让、硬件安全区适配。Bundle ID 为 `cn.dsh.pocket`。
 
 **iPhone / 其他手机（不想重签时，无需安装的浏览器版）**
 
-在配对中心切换到 **浏览器直接用**，用手机相机或浏览器扫描二维码。页面会自动打开并完成配对；之后也可以直接访问 `http://<电脑地址>:47821/m/`。把这个页面添加到主屏幕即可像应用一样使用。
+在配对中心切换到 **浏览器直接用**，扫描二维码或打开页面上的配对链接。页面会自动打开并完成配对；之后也可以直接访问 `https://<域名>/m/`（FRP 公网）或 `http://<电脑局域网IP>:47821/m/`（同一 Wi-Fi）。把这个页面添加到主屏幕即可像应用一样使用。
 
 ### 3. 开始使用
 
@@ -71,74 +105,91 @@ GitHub 仓库：<https://github.com/locolocoer/dsh-bridge>
 - **发消息**：将消息写入真实 DSH `session/prompt`（由 DSH 继续按自己的权限和模型设置执行）；支持排队 / 立即插话；失败时把内容放回输入框；草稿按会话保存在本机。
 - **实时更新**：桥接通过 SSE 通知会话状态和消息变化；SSE 不可用时自动退回轮询。
 - **停止与新建**：停止当前回复、按项目新建会话。
-- **配对与安全**：10 分钟一次性配对码、每设备独立令牌（仅存哈希）、配对中心只接受本机回环访问、可随时撤销设备、拒绝跨站管理请求与 DNS rebinding Host。
-- **双形态手机端**：Android APK（原生 WebView 外壳 + 深链 + 硬件返回/剪贴板桥）与手机浏览器版。
-- **iOS 原生客户端**：Swift + WKWebView 外壳、深链与剪贴板/对话框桥、arm64 真机架构；GitHub Actions 在 macOS 上自动生成 Xcode 工程、构建并打包**无签名 IPA**（artifact，以及 `ios-v*` 标签的 GitHub Release）。
+- **公网（FRP）远程**：配对中心可读取公网 HTTPS 域名并生成公网二维码/配对链接；`https2http` 模板与部署指南见 [`deploy/frp/`](deploy/frp/)。
+- **双监听安全隔离**：公网端口 47821 没有管理路由；管理端口 47822 只监听本机回环，并校验回环 Host、写操作要求 `X-DSHP-Admin`、无 CORS。
+- **配对与令牌**：10 分钟一次性配对码、每设备独立令牌（仅存哈希）、可随时撤销设备；管理写请求拒绝跨站与 DNS rebinding Host。
+- **双形态手机端**：Android APK（原生 WebView 外壳 + 深链 + 硬件返回/剪贴板桥）与 iOS 原生 WKWebView 客户端、手机浏览器版。
+- **iOS 自动构建**：Swift + WKWebView，GitHub Actions 在 macOS 上生成 Xcode 工程、编译并打包**无签名 IPA**（artifact，以及 `ios-v*` 标签的 GitHub Release）。
 
-### v1 的限制
+### v1.1 已知限制
 
-- **仅文本消息**：手机端不支持图片、文件、语音附件；附件与权限审批、DSH 的提问弹窗仍需要在电脑上处理。
+- **仅文本消息**：手机端不支持图片、文件、语音附件；权限审批、DSH 的提问弹窗仍需要在电脑上处理。
 - **不显示模型思维链和工具输出**：只展示真人用户消息与助手最终正文；运行中会显示“正在思考 / 正在使用工具 · 名称”。
-- **仅限局域网**：没有公网穿透、云端中继、推送通知或远程唤醒。
+- **公网穿透需要你自备**：应用不内置 FRP 服务端/客户端，也不托管域名或证书；电脑必须保持开机、网络可用、DSH 与 frpc 正在运行。没有推送通知或远程唤醒。可先按 [`deploy/frp/README.md`](deploy/frp/README.md) 配好。
 - **iOS IPA 未签名**：供自签/侧载使用，不能像 App Store 应用一样直接安装；本次在 Windows 上完成 Actions 构建与静态验包，没有实体 iPhone 做安装实测。
 - **列表范围**：隐藏空白会话与 subagent 子会话（可在桥接 API 加 `?all=1` 查看）；最多展示 400 条。
-- **明文 HTTP**：请只在可信 Wi-Fi 使用，不要把 47821 端口映射到公网。需要跨公网时请自行放在带认证的 HTTPS 隧道/反向代理后面。
+- **传输安全**：局域网 HTTP 只用于可信 Wi-Fi；**公网访问必须 HTTPS（FRP `https2http` 或其它 HTTPS 终止）**，不要把明文 47821 或管理端口 47822 暴露到公网。
 
 ## 文件说明
 
 | 路径 | 内容 |
 |---|---|
-| [`dist/DSH-Pocket-Android-1.0.0.apk`](dist/DSH-Pocket-Android-1.0.0.apk) | 可直接安装的 Android 1.0.0 发布包（已签名） |
-| [`dist/DSH-Pocket-iOS-1.0.0-unsigned.ipa`](dist/DSH-Pocket-iOS-1.0.0-unsigned.ipa) | iOS 1.0.0 无签名 IPA（arm64，由 GitHub Actions 构建） |
+| [`deploy/frp/README.md`](deploy/frp/README.md) | FRP `https2http` 公网部署、验证与排查指南 |
+| [`deploy/frp/frpc.toml.example`](deploy/frp/frpc.toml.example) | 电脑 frpc 的 HTTPS 代理配置模板 |
+| [`deploy/frp/frps-snippet.toml`](deploy/frp/frps-snippet.toml) | 服务器 frps 的 `vhostHTTPSPort` 配置片段 |
+| [`tools/set-public-url.ps1`](tools/set-public-url.ps1) | 把公网 HTTPS 地址写入桥接的 `public-url.txt`，刷新配对中心即可生成公网二维码 |
+| [`dist/DSH-Pocket-Android-1.1.0.apk`](dist/DSH-Pocket-Android-1.1.0.apk) | 可直接安装的 Android 1.1.0 发布包（已签名） |
+| [`dist/DSH-Pocket-iOS-1.1.0-unsigned.ipa`](dist/DSH-Pocket-iOS-1.1.0-unsigned.ipa) | iOS 1.1.0 无签名 IPA（arm64，由 GitHub Actions 构建） |
 | [`ios/`](ios/) | iOS 原生工程源：`project.yml`（XcodeGen）、Swift 代码、Info.plist、AppIcon、共享手机界面 |
 | [`.github/workflows/ios-unsigned.yml`](.github/workflows/ios-unsigned.yml) | GitHub Actions：macOS 上编译、打包、上传无签名 IPA，打 `ios-v*` 标签时创建 Release |
 | [`plugin/`](plugin/) | DSH 本机桥接插件（`dsh-pocket-bridge`），同时包含手机网页源码和配对中心页面 |
 | [`plugin/index.js`](plugin/index.js) | Cordis 入口：启动 HTTP/SSE 桥接并监听 DSH 会话事件 |
-| [`plugin/src/bridge.js`](plugin/src/bridge.js) | HTTP 服务、鉴权、配对、会话 API、预览缓存、SSE |
+| [`plugin/src/bridge.js`](plugin/src/bridge.js) | 双监听 HTTP 服务、鉴权、配对、会话 API、预览缓存、SSE |
 | [`plugin/src/normalize.js`](plugin/src/normalize.js) | 把 DSH 原始事件转成手机端安全的用户/助手消息模型 |
 | [`plugin/public/`](plugin/public/) | 手机 Web 界面（`index.html` / `app.js` / `styles.css` / `markdown.js`）和配对中心 |
 | [`android/`](android/) | Android 工程（纯 Android SDK，无第三方运行时依赖） |
-| [`tools/tests/bridge.test.mjs`](tools/tests/bridge.test.mjs) | 17 项桥接 API 集成检查（不需要 DSH 在运行） |
+| [`tools/tests/bridge.test.mjs`](tools/tests/bridge.test.mjs) | 19 项桥接 API/安全集成检查（不需要 DSH 在运行） |
 | [`tools/ui-flow.mjs`](tools/ui-flow.mjs) | 真实 DSH 的手机 Web 端到端流程（创建测试会话并真实发消息） |
 | [`tools/file-flow.mjs`](tools/file-flow.mjs) | 按 Android 打包后的 `file://` 资源模式验证深链配对、会话、返回键、断开 |
 | [`tools/pair-shot.mjs`](tools/pair-shot.mjs) | 配对中心渲染与刷新检查 |
 | [`tools/ios-bridge-flow.mjs`](tools/ios-bridge-flow.mjs) | 用 Promise 风格的 `window.DSHPocket` 模拟 iOS 原生桥，验证剪贴板配对与代码复制 |
 | [`tools/verify-ios-ipa.py`](tools/verify-ios-ipa.py) | 校验 IPA 的 bundle、Info.plist、arm64 Mach-O、网页资源和“无签名”状态 |
 | [`tools/make-app-icon.mjs`](tools/make-app-icon.mjs) | 从共享 SVG 生成 iOS 1024×1024 AppIcon |
-| [`打开配对中心.cmd`](打开配对中心.cmd) | 读取桥接实际端口并打开配对中心 |
-| [`tools/build-apk.ps1`](tools/build-apk.ps1) | 离线可复现构建脚本 |
+| [`打开配对中心.cmd`](打开配对中心.cmd) | 读取桥接实际端口并打开本机配对中心（47822） |
+| [`tools/build-apk.ps1`](tools/build-apk.ps1) | 离线可复现 Android 构建脚本 |
 | [`screenshots/`](screenshots/) | 实机视口渲染截图 |
 
 ## 架构与安全边界
 
 ```text
-Android WebView / iOS WKWebView / 手机浏览器
-      │  Bearer 设备令牌（局域网 HTTP）
-      ▼
-dsh-pocket-bridge  (0.0.0.0:47821，独立于 DSH Web GUI)
+手机（4G/5G，任意 Wi-Fi）                   手机（同一 Wi-Fi）
+      │ https://<域名>                          │ http://<电脑局域网IP>:47821
+      ▼                                              │
+frps 公网服务器 :443 (vhostHTTPSPort)                │
+      │ frp 控制隧道                                  │
+      ▼                                              │
+frpc + https2http（电脑端终止 TLS）                   │
+      │ http://127.0.0.1:47821                       │
+      ▼                                              ▼
+DSH Pocket 公网 API 监听 0.0.0.0:47821（无管理路由）
       │  Cordis Host services
       ▼
 DSH sessionController: list / events / state / prompt / cancel / create
+
+本机电脑浏览器 ──► 127.0.0.1:47822（配对中心 /api/admin/*，绝不暴露）
 ```
 
-桥接是 DSH 的 Host 插件，但**不代理** DSH 的任意远程接口。它只暴露以下能力：
+桥接是 DSH 的 Host 插件，但**不代理** DSH 的任意远程接口。公网端口只暴露以下客户端能力：
 
 | 方法 | 路径 | 作用 |
 |---|---|---|
+| `GET` | `/api/health` | 公共健康检查（不含密钥） |
+| `POST` | `/api/pair` | 一次性配对码换设备令牌 |
 | `GET` | `/api/sessions` | 可见会话列表（标题/项目/预览/运行状态） |
 | `POST` | `/api/sessions` | 新建会话（可选 `cwd`） |
 | `GET` | `/api/sessions/:id` | 会话摘要、状态、最近消息、活动；支持 `before` 向前翻页 |
 | `POST` | `/api/sessions/:id/messages` | 发送文本消息；`mode: queue \| steer` |
 | `POST` | `/api/sessions/:id/cancel` | 停止当前回复 |
 | `GET` | `/api/events` | 变更信号 SSE（拿到信号后手机重新拉取） |
-| `POST` | `/api/pair` | 一次性配对码换设备令牌 |
+| `GET` | `/m/*` | 手机网页（配对后使用） |
 
-管理面（`/pair` 与 `/api/admin/*`）只允许来自本机回环地址**且** Host 为 `127.0.0.1` / `localhost` / `[::1]` 的请求；管理写请求还要求 `X-DSHP-Admin: 1` 自定义头。配对码 10 分钟过期、使用一次即失效；同一 IP 每分钟最多 8 次错误尝试。每台手机独立令牌，服务端只保存 SHA-256 摘要，可在配对中心单独撤销。
+管理面（`/pair`、`/api/admin/*`）在**另一个只监听 `127.0.0.1:47822` 的 HTTP 服务**上，并校验回环 socket 与回环 Host；写请求还要求 `X-DSHP-Admin: 1` 自定义头，不返回 CORS 头。公网端口 47821 上这些路径一律 404。配对码 10 分钟过期、使用一次即失效；默认每 IP 每分钟最多 8 次错误尝试（经 FRP 后全部来自回环，等同全局限速）。每台手机独立令牌，服务端只保存 SHA-256 摘要，可在配对中心单独撤销。
 
 桥接状态位于 `%USERPROFILE%\.dsh\dsh-pocket\`：
 
 - `state.json`：设备令牌摘要与最近消息预览缓存（预览仅为列表提示，每次插件激活会用当前规范化器重建）。
-- `runtime.json`：当前端口、局域网地址、配对页面 URL，供“打开配对中心”脚本定位。
+- `runtime.json`：公网端口 `port`、管理端口 `adminPort`、`pairUrl`/`adminPairUrl`、局域网地址与 `publicUrl`，供“打开配对中心”和适配脚本定位。
+- `public-url.txt`：可选的公网 HTTPS 入口（由 `tools\set-public-url.ps1` 写入），由配对中心实时读取；也可在插件 `config.publicUrl` 或环境变量 `DSH_POCKET_PUBLIC_URL` 中提供。
 
 模型工具仍按 DSH 当前会话的权限策略执行；手机端只负责把消息送入 DSH。不要把本应用当成远程安全隔离层。
 
@@ -148,17 +199,17 @@ Android 与 iOS 外壳共用 [`plugin/public/`](plugin/public/) 中的同一套�
 
 本机已验证的环境：Windows、DSH `0.3.0-rc.5`、JDK 17、Android SDK 35 / build-tools 35.0.0、Gradle 8.9。
 
-### 桥接 API 检查（无需运行 DSH）
+### 桥接 API 与安全边界检查（无需运行 DSH）
 
 ```powershell
 node tools/tests/bridge.test.mjs
 ```
 
-应输出 `17 checks passed`。
+应输出 `19 checks passed`。检查覆盖：双端口分离、公网端口无管理路由、回环管理端口、Host rebinding、CORS、公网 URL 与 `public-url.txt`、一次性配对、令牌撤销、历史分页、消息发送、取消、新会话和 SSE。
 
 ### 手机 Web 端到端（真实 DSH；会调用模型并创建测试会话）
 
-保持 DSH 和桥接在线，然后执行：
+保持 DSH 和桥接在线（管理端口 47822、公网端口 47821），然后执行：
 
 ```powershell
 node tools/ui-flow.mjs
@@ -167,13 +218,25 @@ node tools/pair-shot.mjs
 node tools/ios-bridge-flow.mjs
 ```
 
-`ui-flow.mjs` 会通过手机视口配对、新建会话、发送“请只回复 pocket-ok”，并等待真实回复出现；它会在结束时撤销本次测试设备，但测试会话会保留在 DSH 中。
+`ui-flow.mjs` 会通过手机视口配对（读取 47822 的配对码，使用 47821 公网 API）、新建会话、发送“请只回复 pocket-ok”，并等待真实回复出现；它会在结束时撤销本次测试设备，但测试会话会保留在 DSH 中。
 
 `file-flow.mjs` 使用与 Android APK 相同的 `plugin/public` 文件以 `file://` 加载，验证 `dshpocket://pair` 深链配对、打开真实会话、草稿按钮状态、Markdown、返回键和断开；该脚本在桌面 Edge 上通过 `--disable-web-security --allow-file-access-from-files` 模拟 WebView 对本地打包资源的访问许可。
 
 `ios-bridge-flow.mjs` 用 Promise 返回值的模拟 `window.DSHPocket` 验证 iOS 原生桥契约：异步读取剪贴板自动配对、设备名显示，以及异步 `copyText`。它已在真实桥接与手机界面上通过，且同样会撤销测试设备。
 
 以上脚本需要 Edge 位于 `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`，否则请改 `tools/cdp.mjs` 的 `EDGE` 常量。
+
+### FRP 公网入口验证
+
+按 [`deploy/frp/README.md`](deploy/frp/README.md) 启动 frps/frpc 后，在公网执行：
+
+```powershell
+curl.exe -sS https://<域名>/api/health            # {"ok":true,...}
+curl.exe -sS -o NUL -w "%{http_code}`n" https://<域名>/pair       # 必须是 404
+curl.exe -sS -o NUL -w "%{http_code}`n" https://<域名>/api/admin/info  # 必须是 404
+```
+
+在电脑上运行 `powershell -ExecutionPolicy Bypass -File tools\set-public-url.ps1 -Url https://<域名>` 并刷新配对中心，选择默认的“公网”地址扫码即可。**手机切到移动网络后应仍能读会话、发消息**。本次没有你的服务器/域名/证书，所以未实际部署 frps/frpc；在 `tools/tests/bridge.test.mjs` 中用“回环连接 + 伪造 Host”的可重复测试验证了公网监听在 FRP 场景下也不会暴露管理面，以及公网 URL 能正确进入配对二维码。
 
 ### iOS 无签名 IPA（GitHub Actions）
 
@@ -183,26 +246,15 @@ node tools/ios-bridge-flow.mjs
 2. `sh ios/sync-web.sh` 同步共享手机界面；
 3. `brew install xcodegen` 并用 `project.yml` 生成 Xcode 工程；
 4. 在 `macos-15`（Xcode 16.4）上用 `xcodebuild -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO` 构建 arm64 `.app`；
-5. 断言没有 `_CodeSignature`，打包为 `dist/DSH-Pocket-iOS-1.0.0-unsigned.ipa`，用 `actions/upload-artifact@v4` 上传 artifact `DSH-Pocket-iOS-unsigned`；
+5. 断言没有 `_CodeSignature`，打包为 `dist/DSH-Pocket-iOS-1.1.0-unsigned.ipa`，用 `actions/upload-artifact@v4` 上传 artifact `DSH-Pocket-iOS-unsigned`；
 6. 推送 `ios-v*` 标签时用 `gh release create` 把 IPA 挂到 GitHub Release。
 
-**已验证**：[run 51703933377](https://github.com/locolocoer/dsh-bridge/actions/runs/51703933377) 在 Xcode 16.4 上 `BUILD SUCCEEDED`；日志确认 `DSHPocket: Mach-O 64-bit executable arm64`、`code object is not signed at all`。下载的 artifact 经 `tools/verify-ios-ipa.py` 检查通过：Bundle `cn.dsh.pocket` 1.0.0 (1)、MinimumOSVersion 15.0、`dshpocket` URL scheme、ATS/本地网络描述键、`www` 7 个资源、无 `_CodeSignature` / provisioning。
-
-`ios-v1.0.0` 标签的 [Release 构建 run 51704507339](https://github.com/locolocoer/dsh-bridge/actions/runs/51704507339) 同样成功并自动创建了 GitHub Release。官方 Release IPA：**402,587 字节，SHA-256 `0C4D824D6399F9157172D1B3A26B18325BAD1F5663D4553865F5E60911B3C9C7`**；仓库内 `dist/` 与本地交付包使用同一文件。
+**1.1.0 验证记录**：GitHub Actions 构建与 release 结果（待 1.1.0 推送后填入）。
 
 本地校验 IPA：
 
 ```powershell
-python tools/verify-ios-ipa.py dist/DSH-Pocket-iOS-1.0.0-unsigned.ipa
-```
-
-Actions 构建日志（摘要）：
-
-```text
-Xcode 16.4 / iPhoneOS18.5.sdk
-DSHPocket: Mach-O 64-bit executable arm64
-DSHPocket.app: code object is not signed at all
-** BUILD SUCCEEDED **
+python tools/verify-ios-ipa.py dist/DSH-Pocket-iOS-1.1.0-unsigned.ipa
 ```
 
 ### 重新构建 APK
@@ -223,7 +275,7 @@ keytool -genkeypair -keystore android\dsh-pocket-release.jks -alias dsh-pocket ^
 
 iOS 不依赖任何签名证书即可构建和产出无签名 IPA；不需要配置 Apple Developer Secrets。
 
-APK 内容：应用 ID `cn.dsh.pocket`，版本 `1.0.0` (1)，`minSdk 26`，`targetSdk 34`，仅申请 `INTERNET` 与 `ACCESS_NETWORK_STATE`。APK 的 Web 资源由 Gradle `syncWebAssets` 任务从 `plugin/public` 同步（只打包 `index.html`、`app.js`、`styles.css`、`markdown.js`、`icon.svg`、`manifest.webmanifest`），不会把配对中心的管理页面打包进手机。
+APK 内容：应用 ID `cn.dsh.pocket`，版本 `1.1.0` (2)，`minSdk 26`，`targetSdk 34`，仅申请 `INTERNET` 与 `ACCESS_NETWORK_STATE`。APK 的 Web 资源由 Gradle `syncWebAssets` 任务从 `plugin/public` 同步（只打包 `index.html`、`app.js`、`styles.css`、`markdown.js`、`icon.svg`、`manifest.webmanifest`），不会把配对中心的管理页面打包进手机。
 
 ### 安装后的桥接插件
 
@@ -232,23 +284,29 @@ APK 内容：应用 ID `cn.dsh.pocket`，版本 `1.0.0` (1)，`minSdk 26`，`tar
 ## 故障排查
 
 - **手机连不上 / “配对码不正确或已过期”**
-  1. 确认手机和电脑在同一个 Wi-Fi，且不是“访客网络”或开启了 AP 隔离。
-  2. 在电脑上访问 `http://127.0.0.1:47821/api/health`，返回 `"ok": true` 说明桥接正常。
-  3. 用电脑访问 `http://<局域网IP>:47821/api/health`（当前为 `192.168.31.199`）。若电脑可以而手机不行，通常是 Windows 防火墙拦截：请在“Windows Defender 防火墙 → 允许应用通过防火墙”中允许 DeepSeek Harness 的**专用网络**入站，或为 TCP 47821 添加仅限专用网络的入站规则。
-  4. 在手机浏览器打开 `http://<局域网IP>:47821/api/health` 作交叉验证；打不开就是网络/防火墙问题，不是 App 问题。
+  1. 确认 DSH 和桥接正常：电脑访问 `http://127.0.0.1:47821/api/health` 应返回 `"ok": true`；配对中心在 `http://127.0.0.1:47822/pair`。
+  2. 同一 Wi-Fi 直连时：确认不是“访客网络”或 AP 隔离，并在 Windows 防火墙允许 DeepSeek Harness 的专用网络入站（TCP 47821）。
+  3. 外网经 FRP 时：先看 [`deploy/frp/README.md`](deploy/frp/README.md) 的验证步骤；`https://<域名>/api/health` 必须正常，`/pair` 和 `/api/admin/info` 必须返回 404。如果显示 404/no route，检查域名解析、frps `vhostHTTPSPort`、frpc 是否在线和 `customDomains`。
+  4. 检查配对中心下拉框是否选中“公网 · 域名”而不是局域网；旧设备重新配对。
   5. 配对码每 10 分钟或每次使用后自动换新，以电脑页面上当前显示为准。
+- **公网访问返回 502 / 无法连接本地服务**
+  frpc 的 `localAddr` 端口不是桥接实际公网端口。看 `%USERPROFILE%\.dsh\dsh-pocket\runtime.json` 的 `port`（默认 47821），不要填成 47822。
+- **FRP 证书错误**
+  `crtPath`/`keyPath` 指向电脑上的证书文件，域名 SAN 必须匹配，证书链用 fullchain，私钥匹配。不要用 frp 旧版 ini 语法套 TOML 配置；frp 太旧时升级到 v0.52+。
 - **扫二维码没有打开 App**
   在 App 里手动填电脑地址和配对码，或复制二维码下方的配对链接后在 App 首页点“粘贴配对链接”。部分相机/扫码软件不会跟随自定义 `dshpocket://` 链接。
 - **iOS IPA 装不上 / 提示未签名**
   这是预期的：交付物是**无签名 IPA**，需要先用 Sideloadly、AltStore 或 Xcode 以你的 Apple ID/证书重签。免费账号的签名通常 7 天后需要重新签名。
 - **iOS App 连不上电脑**
-  首次打开 App 时允许“本地网络”权限；若曾拒绝，请到 iOS 设置 → 隐私与安全性 → 本地网络里为 DSH Pocket 打开。若系统阻止了粘贴，在读取剪贴板时点“允许粘贴”，或改为手动输入电脑地址和配对码。
+  首次在局域网配对或访问本地地址时允许“本地网络”权限；若曾拒绝，请到 iOS 设置 → 隐私与安全性 → 本地网络里为 DSH Pocket 打开。若系统阻止了粘贴，在读取剪贴板时点“允许粘贴”，或改为手动输入电脑地址和配对码。
 - **显示“与电脑的连接中断”**
-  确认电脑没有睡眠、DSH 仍在运行；点横幅的“重试”。如果换了 Wi-Fi 或电脑 IP 变化，请在 App 设置中断开连接，用新地址重新配对。
+  确认电脑没有睡眠、DSH 和 frpc（如走公网）仍在运行；点横幅的“重试”。如果换了 Wi-Fi、电脑 IP 变化或公网域名/证书有变化，请在 App 设置里断开连接，重新用新地址配对或导入新配对链接。
 - **发送后一直“DSH 正在思考”**
   在电脑 DSH 窗口查看该会话是否在等待权限审批或提问；手机端无法回答这些弹窗。模型/账号错误也会先在电脑 DSH 中表现为错误，手机端可能只看到运行结束或超时。
 - **电脑重启后**
-  桥接插件随 DSH 自动启动，已配对设备会保留；在配对中心点“刷新”或重新打开 App 即可。如果端口改变，用 `打开配对中心.cmd` 打开新端口。
+  桥接插件随 DSH 自动启动，已配对设备会保留；frpc 也需要设置为开机自启（例如 Windows 服务/任务计划），否则外网无法访问。如果端口改变，用 `打开配对中心.cmd` 打开新端口，并相应更新 frpc 的 `localAddr`。
+- **我还能用旧的局域网 URL 吗？**
+  可以；配对中心的地址下拉框保留局域网地址。但 App 保存的是配对当时选定的地址：**在电脑旁用“公网”地址配对，出门可直接用；用局域网地址配对，只能在家同一 Wi-Fi 用**。需要两种都随时可用时，目前要分别配对，或断开后重新用目标地址配对。
 
 ## 卸载
 
@@ -256,3 +314,4 @@ APK 内容：应用 ID `cn.dsh.pocket`，版本 `1.0.0` (1)，`minSdk 26`，`tar
 2. 在 DSH 的“插件”里禁用/移除 `DSH Pocket 手机桥接`。
 3. 关闭 DSH 后可删除 `%USERPROFILE%\.dsh\dsh-pocket`（只含配对/预览/端口运行时信息）。
 4. 在手机上卸载 DSH Pocket。
+5. 停掉电脑上的 frpc，并从 frps 配置中删除 `dsh-pocket-https` 代理。

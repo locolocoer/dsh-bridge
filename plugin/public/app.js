@@ -93,7 +93,7 @@
     if (code === 'session/agent-busy' || code === 'session/writer-held') return '这段会话正被其他操作占用，请稍后再试。'
     if (code === 'NO_CONFIG') return '请先连接你的电脑。'
     if (code === 'TIMEOUT' || code === 'TimeoutError' || (error && error.name === 'AbortError')) return '等待电脑回应超时，请检查 Wi-Fi 后再试。'
-    if (error && error.isNetwork) return '连接不上这台电脑。请确认手机和电脑在同一个 Wi-Fi，且 DSH 正在运行。'
+    if (error && error.isNetwork) return '连接不上这台电脑。请确认 DSH 正在运行、网络可用；走 FRP 时请确认公网域名可访问。'
     return (error && error.message) || '出了点小问题，请稍后再试。'
   }
 
@@ -666,7 +666,7 @@
         '<div class="list-empty">',
         '  <img class="empty-art" src="icon.svg" alt="" style="opacity:.5;border-radius:22px">',
         '  <strong>暂时读不到会话</strong>',
-        '  <p>' + esc(message || '请确认手机和电脑还在同一个 Wi-Fi，并且 DSH 仍在运行。') + '</p>',
+        '  <p>' + esc(message || '请确认电脑仍在线且 DSH 在运行；走公网时请检查 FRP 与 HTTPS 域名。') + '</p>',
         '  <button type="button" class="empty-action" data-list-action="retry">再试一次</button>',
         '</div>',
       ].join('')
@@ -863,7 +863,7 @@
     elements.settingsServerName.textContent = (config.server && config.server.name) || '我的电脑'
     elements.settingsDeviceName.textContent = '此手机 · ' + ((config.device && config.device.name) || '已配对')
     elements.settingsUrl.textContent = config.baseUrl.replace(/^https?:\/\//, '')
-    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.0.0')
+    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.1.0')
     elements.settingsDshVersion.textContent = 'v' + ((config.server && config.server.dshVersion) || '—')
     elements.settingsDeviceId.textContent = (config.device && config.device.name) || '已配对'
     updateConnectionUi()

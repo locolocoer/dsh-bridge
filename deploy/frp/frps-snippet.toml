@@ -1,0 +1,9 @@
+# Add or confirm this in your existing frps.toml. Use 443 if free; otherwise
+# pick another port such as 8443, allow it in the firewall/security group, and
+# include that port in the public URL (https://<domain>:8443).
+vhostHTTPSPort = 443
+
+# Keep these from your existing frps configuration:
+# bindPort = 7000
+# auth.method = "token"
+# auth.token = "<YOUR_FRPS_AUTH_TOKEN>"

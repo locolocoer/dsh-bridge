@@ -33,6 +33,7 @@
     stateDir: $('#stateDir'),
     bridgeVersion: $('#bridgeVersion'),
     howtoStepTwo: $('#howtoStepTwo'),
+    remoteNote: $('#remoteNote'),
     toast: $('#toast'),
     tabs: [...document.querySelectorAll('.mode-tab')],
   }
@@ -128,6 +129,20 @@
     elements.urlSelect.disabled = state.urls.length === 0
     elements.refreshCode.disabled = state.urls.length === 0
     elements.copyLink.disabled = state.urls.length === 0
+    var remote = state.urls.filter(function (entry) { return entry.public })[0]
+    if (elements.remoteNote) {
+      elements.remoteNote.hidden = false
+      if (remote && !remote.insecure) {
+        elements.remoteNote.className = 'remote-note is-good'
+        elements.remoteNote.textContent = '公网入口已启用：走 HTTPS 远程访问，手机不在同一 Wi-Fi 也能连接。'
+      } else if (remote) {
+        elements.remoteNote.className = 'remote-note is-warn'
+        elements.remoteNote.textContent = '公网入口目前是明文 HTTP：只适用于可信私网。FRP 公网访问请配置 HTTPS 证书（https2http）。'
+      } else {
+        elements.remoteNote.className = 'remote-note is-muted'
+        elements.remoteNote.textContent = '尚未配置公网入口。请在电脑上运行 tools\\set-public-url.ps1 写入 FRP 的 HTTPS 域名，然后刷新本页；外网使用时请选择“公网”地址。'
+      }
+    }
   }
 
   function renderCode() {
@@ -280,7 +295,7 @@
       elements.serverName.textContent = state.info.server?.name || '—'
       elements.dshVersion.textContent = state.info.server?.dshVersion ? `v${state.info.server.dshVersion}` : '—'
       elements.stateDir.textContent = state.info.stateDir || '—'
-      elements.bridgeVersion.textContent = state.info.server?.bridgeVersion || '1.0.0'
+      elements.bridgeVersion.textContent = state.info.server?.bridgeVersion || '1.1.0'
       setBadge(true)
     } catch (error) {
       setBadge(false)

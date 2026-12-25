@@ -4,11 +4,12 @@ import { launchEdge, closeEdge, sleep } from './cdp.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const root = path.resolve(here, '..')
+const adminBase = process.env.DSH_POCKET_ADMIN_URL || 'http://127.0.0.1:47822'
 const page = await launchEdge({ port: 9343, profile: path.join(root, '.edge-profile-pair') })
 let failed = null
 try {
   await page.setupDesktop({ width: 1440, height: 1060, dpr: 1 })
-  await page.navigate('http://127.0.0.1:47821/pair', 800)
+  await page.navigate(`${adminBase}/pair`, 800)
   await page.waitFor("document.querySelector('#qrBox svg') && document.querySelector('#pairCode').textContent.includes('-')", { timeout: 10000 })
   await page.waitFor("document.querySelector('#qrExpired').hidden === true", { timeout: 8000 })
   const code = await page.text('#pairCode')

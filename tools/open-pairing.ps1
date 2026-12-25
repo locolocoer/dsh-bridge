@@ -3,7 +3,7 @@ param([switch]$NoOpen)
 $ErrorActionPreference = 'Stop'
 $dshHome = if ($env:DSH_HOME) { $env:DSH_HOME } else { Join-Path $env:USERPROFILE '.dsh' }
 $runtimeFile = Join-Path $dshHome 'dsh-pocket\runtime.json'
-$url = 'http://127.0.0.1:47821/pair'
+$url = 'http://127.0.0.1:47822/pair'
 
 if (Test-Path -LiteralPath $runtimeFile) {
     try {
