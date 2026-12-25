@@ -30,7 +30,7 @@ GitHub 仓库：<https://github.com/locolocoer/dsh-bridge>
 - iOS 手动下载 ZIP：<https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.1.3/DSH-Pocket-iOS-1.1.3-unsigned.ipa.zip>
 - Android 手动下载 ZIP：<https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.1.3/DSH-Pocket-Android-1.1.3.apk.zip>
 
-`software-source.json` 已在 OSS 上实际发布并通过回读校验（v1.1.3 的 [Publish OSS release](https://github.com/locolocoer/dsh-bridge/actions/workflows/oss-release.yml)）：`latestVersion: 1.1.3`、Bundle `cn.dsh.pocket`、`signed: false`、iOS `.ipa.bin` 与 Android `.apk.zip` 哈希全部一致。OSS 默认域名禁止直接下载 `.apk` / `.ipa`，所以对外提供 ZIP 包装；iOS 软件源下载地址指向同字节的 `.ipa.bin`。
+`software-source.json` 已在 OSS 上实际发布并通过回读校验（[Publish OSS release run 51727181611](https://github.com/locolocoer/dsh-bridge/actions/runs/51727181611)）：`latestVersion: 1.1.3`、Bundle `cn.dsh.pocket`、`signed: false`、iOS `.ipa.bin` 与 Android `.apk.zip` 哈希全部一致。OSS 默认域名禁止直接下载 `.apk` / `.ipa`，所以对外提供 ZIP 包装；iOS 软件源下载地址指向同字节的 `.ipa.bin`。
 
 > 这是**第三方软件源 JSON**，不是官方 Apple App Store 安装源。DSH Pocket 没有上架 App Store（`signed:false`、无 App Store Connect 记录）；官方查询 JSON `https://itunes.apple.com/lookup?bundleId=cn.dsh.pocket&country=cn` 当前返回 `resultCount: 0`。导入源后可以用轻松签/全能签/AltStore 等以你的 Apple ID 重签安装。
 
@@ -323,7 +323,11 @@ curl.exe -sS -o NUL -w "%{http_code}`n" https://fdx.flyingfry.cc/api/trpc/ping  
 
 **1.1.3 验证记录**：
 
-- HIG 改造与验证进行中，待 iOS Actions 构建和 OSS 发布后填入实际 run id、IPA/APK 哈希与公网回读结果。
+- `ios-v1.1.3` 标签的 [Release 构建 run 51726984889](https://github.com/locolocoer/dsh-bridge/actions/runs/51726984889)：**成功**并自动创建 GitHub Release；iOS 原生 Swift 壳（系统分组背景、状态栏随深浅切换、移除强制浅色）编译通过。Android APK 1.1.3 (versionCode 5) 本地构建成功，SHA-256 `BF7E6596F0B935D81469E3E4FD201A32BF07F999A941AC26320A2290968EE164`。
+- 官方 [GitHub Release IPA](https://github.com/locolocoer/dsh-bridge/releases/download/ios-v1.1.3/DSH-Pocket-iOS-1.1.3-unsigned.ipa)：**405,070 字节，SHA-256 `727938AC59B769BFCC4AAD1B1B4B7EC1084A218CE8DAB57C09CFC58E6310C495`**。Bundle `cn.dsh.pocket` **1.1.3 (5)**、arm64、无签名。
+- HIG 审计：`check-contrast.mjs` **42/42** 组浅/深色文字对比度 ≥ 4.5:1（浅色最低 4.73:1，深色最低 4.98:1）；`hig-audit.mjs` 通过——允许缩放、最小文字 11px、列表/设置/新对话 sheet 所有可见按钮 ≥ 44×44、按钮可访问名称、显式深浅切换与 localStorage 持久化、`跟随系统` 对系统深浅变化的响应均通过，无 JS/控制台错误。
+- 本机真实桥接 + 移动视口：`workspace-flow.mjs`、`ui-flow.mjs`（含公网 HTTPS）、`file-flow.mjs`、`ios-bridge-flow.mjs`、`path-prefix-flow.mjs` 与 19 项单元测试通过（单元测试在一次 Windows 临时端口被 Node fetch 列为 bad port 后重跑通过）。
+- **OSS 发布**：`oss-v1.1.3` 标签的 [Publish OSS release run 51727181611](https://github.com/locolocoer/dsh-bridge/actions/runs/51727181611) 全步骤成功。本地再运行 `deploy/oss/verify_oss_release.py --version 1.1.3`：统一软件源、iOS/Android feeds、ZIP 包装、IPA `.ipa.bin`、图标和 6 张截图全部通过公网回读校验；`software-source.json` 当前 `latestVersion: 1.1.3`、`build: 5`、Android versionCode `5`。
 
 本地校验 IPA：
 
