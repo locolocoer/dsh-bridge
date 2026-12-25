@@ -30,7 +30,7 @@ GitHub 仓库：<https://github.com/locolocoer/dsh-bridge>
 - iOS 手动下载 ZIP：<https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.1.4/DSH-Pocket-iOS-1.1.4-unsigned.ipa.zip>
 - Android 手动下载 ZIP：<https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.1.4/DSH-Pocket-Android-1.1.4.apk.zip>
 
-`software-source.json` 已在 OSS 上实际发布并通过回读校验（v1.1.4 的 Publish OSS release 见验证记录）：`latestVersion: 1.1.4`、Bundle `cn.dsh.pocket`、`signed: false`、iOS `.ipa.bin` 与 Android `.apk.zip` 哈希全部一致。OSS 默认域名禁止直接下载 `.apk` / `.ipa`，所以对外提供 ZIP 包装；iOS 软件源下载地址指向同字节的 `.ipa.bin`。
+`software-source.json` 已在 OSS 上实际发布并通过回读校验（[Publish OSS release run 51729391365](https://github.com/locolocoer/dsh-bridge/actions/runs/51729391365)）：`latestVersion: 1.1.4`、Bundle `cn.dsh.pocket`、`signed: false`、iOS `.ipa.bin` 与 Android `.apk.zip` 哈希全部一致。OSS 默认域名禁止直接下载 `.apk` / `.ipa`，所以对外提供 ZIP 包装；iOS 软件源下载地址指向同字节的 `.ipa.bin`。
 
 > 这是**第三方软件源 JSON**，不是官方 Apple App Store 安装源。DSH Pocket 没有上架 App Store（`signed:false`、无 App Store Connect 记录）；官方查询 JSON `https://itunes.apple.com/lookup?bundleId=cn.dsh.pocket&country=cn` 当前返回 `resultCount: 0`。导入源后可以用轻松签/全能签/AltStore 等以你的 Apple ID 重签安装。
 
@@ -347,7 +347,11 @@ curl.exe -sS -o NUL -w "%{http_code}`n" https://fdx.flyingfry.cc/api/trpc/ping  
 
 **1.1.4 验证记录**：
 
-- 待 iOS Actions 构建和 OSS 发布后填入实际 run id、IPA/APK 哈希与公网回读结果；本版新增聊天文件卡片、应用内文件查看器、iOS 原生系统分享与文件访问安全边界。
+- `ios-v1.1.4` 标签的 [Release 构建 run 51729191004](https://github.com/locolocoer/dsh-bridge/actions/runs/51729191004) 与 `main` 构建 [51729190571](https://github.com/locolocoer/dsh-bridge/actions/runs/51729190571) 均**成功**并创建 GitHub Release；iOS 原生 Swift 壳（含 `shareFile` 系统分享桥）编译通过。Android APK 1.1.4 (versionCode 6) 本地构建成功，**55,859 字节**，SHA-256 `173A876D79AB30D1DE93D7948D5F0F3245562B92308E810009958437AC0B7E91`。
+- 官方 [GitHub Release IPA](https://github.com/locolocoer/dsh-bridge/releases/download/ios-v1.1.4/DSH-Pocket-iOS-1.1.4-unsigned.ipa)：**416,111 字节，SHA-256 `C8766DCEC1B07703FDC50C3ADA544AD36908D20F5E0E1A5BEA7CDF713B54F1C5`**。Bundle `cn.dsh.pocket` **1.1.4 (6)**、arm64、无签名，`verify-ios-ipa.py` 全部通过。
+- 文件访问测试：`tools/tests/files.test.mjs` **6 项通过**（解析/行锚点、会话授权范围、令牌、流响应头、二进制/带空格路径完整性、穿越拦截）；`tools/file-access-flow.mjs` 在隔离测试桥接的手机视口通过——文件卡片 5 个、44×44 触控与可访问名称、Markdown 链接不再显示为原始字符串、行高亮、Markdown/图片/外部引用/压缩包预览态、关闭回焦、iOS `shareFile` 参数（URL/文件名/token）均验证，无 JS/控制台错误。
+- HIG 回归：`check-contrast.mjs` 42/42 通过；`hig-audit.mjs` PASS；`workspace-flow.mjs`、`ui-flow.mjs`、`file-flow.mjs`、`ios-bridge-flow.mjs`、`path-prefix-flow.mjs` 与桥接 19 项单元测试通过。
+- **OSS 发布**：`oss-v1.1.4` 标签的 [Publish OSS release run 51729391365](https://github.com/locolocoer/dsh-bridge/actions/runs/51729391365) 全步骤成功。本地运行 `deploy/oss/verify_oss_release.py --version 1.1.4`：统一软件源、iOS/Android feeds、ZIP 包装、IPA `.ipa.bin`、图标和 9 张截图全部通过公网回读校验；`software-source.json` 当前 `latestVersion: 1.1.4`、`build: 6`、Android versionCode `6`。
 
 本地校验 IPA：
 
