@@ -1,0 +1,1599 @@
+(function () {
+  'use strict'
+
+  var MD = window.DSHPocketMarkdown
+  var STORAGE = {
+    config: 'dshpocket.config.v1',
+    sessions: 'dshpocket.sessions.v1',
+    drafts: 'dshpocket.drafts.v1',
+    lastServer: 'dshpocket.lastServer.v1',
+    deviceName: 'dshpocket.deviceName.v1',
+  }
+
+  function byId(id) { return document.getElementById(id) }
+  function esc(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function (char) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]
+    })
+  }
+
+  function loadStored(key, fallback) {
+    try {
+      var raw = localStorage.getItem(key)
+      return raw == null ? fallback : JSON.parse(raw)
+    } catch (error) { return fallback }
+  }
+  function saveStored(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)) } catch (error) {}
+  }
+  function removeStored(key) {
+    try { localStorage.removeItem(key) } catch (error) {}
+  }
+
+  function normalizeBaseUrl(value) {
+    var raw = String(value == null ? '' : value).trim()
+    if (!raw) return null
+    if (!/^https?:\/\//i.test(raw)) raw = 'http://' + raw
+    try {
+      var url = new URL(raw)
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
+      if (!url.hostname) return null
+      return url.origin
+    } catch (error) { return null }
+  }
+
+  function normalizeCode(value) {
+    return String(value == null ? '' : value).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8)
+  }
+  function formatCode(value) {
+    var raw = normalizeCode(value)
+    return raw.length > 4 ? raw.slice(0, 4) + '-' + raw.slice(4) : raw
+  }
+
+  function parsePairLink(value) {
+    var raw = String(value == null ? '' : value).trim()
+    if (!raw) return null
+    try {
+      if (/^dshpocket:\/\//i.test(raw)) {
+        var deep = new URL(raw.replace(/^dshpocket:\/\//i, 'https://'))
+        var base = normalizeBaseUrl(deep.searchParams.get('url'))
+        var code = normalizeCode(deep.searchParams.get('code'))
+        return base ? { baseUrl: base, code: code } : null
+      }
+      var parsed = new URL(raw)
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+      var hash = parsed.hash || ''
+      var match = /(?:^|[#&?])pair=([^&]+)/.exec(hash)
+      var linkCode = match ? decodeURIComponent(match[1]) : (parsed.searchParams.get('code') || parsed.searchParams.get('pair') || '')
+      return { baseUrl: parsed.origin, code: normalizeCode(linkCode) }
+    } catch (error) { return null }
+  }
+
+  function sanitizeConfig(value) {
+    if (!value || typeof value !== 'object') return null
+    var baseUrl = normalizeBaseUrl(value.baseUrl)
+    if (!baseUrl || typeof value.token !== 'string' || value.token.length < 16) return null
+    return {
+      baseUrl: baseUrl,
+      token: value.token,
+      device: value.device && typeof value.device === 'object' ? value.device : { id: '', name: '我的手机' },
+      server: value.server && typeof value.server === 'object' ? value.server : { name: '我的电脑' },
+      pairedAt: Number(value.pairedAt) || Date.now(),
+    }
+  }
+
+  function errorMessage(error) {
+    var code = error && error.code
+    if (code === 'pair_code_invalid') return '配对码不正确或已过期，请查看电脑上最新生成的配对码。'
+    if (code === 'too_many_attempts') return '尝试次数有点多，请等一分钟再试。'
+    if (code === 'unauthorized') return '这台手机的配对已经失效，请重新连接。'
+    if (code === 'empty_message') return '消息内容不能为空。'
+    if (code === 'message_too_long') return error.message || '消息太长了。'
+    if (code === 'session/not-found') return '找不到这段会话，它可能已经被移除。'
+    if (code === 'session/agent-busy' || code === 'session/writer-held') return '这段会话正被其他操作占用，请稍后再试。'
+    if (code === 'NO_CONFIG') return '请先连接你的电脑。'
+    if (code === 'TIMEOUT' || code === 'TimeoutError' || (error && error.name === 'AbortError')) return '等待电脑回应超时，请检查 Wi-Fi 后再试。'
+    if (error && error.isNetwork) return '连接不上这台电脑。请确认手机和电脑在同一个 Wi-Fi，且 DSH 正在运行。'
+    return (error && error.message) || '出了点小问题，请稍后再试。'
+  }
+
+  function makeError(message, code, extra) {
+    var error = new Error(message)
+    error.code = code || 'UNKNOWN'
+    if (extra) Object.keys(extra).forEach(function (key) { error[key] = extra[key] })
+    return error
+  }
+
+  function randomId() {
+    var bytes = new Uint8Array(8)
+    try { window.crypto.getRandomValues(bytes) } catch (error) {
+      for (var i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256)
+    }
+    var out = ''
+    for (var j = 0; j < bytes.length; j += 1) out += ('0' + bytes[j].toString(36)).slice(-2)
+    return 'm-' + Date.now().toString(36) + '-' + out
+  }
+
+  function hashText(value) {
+    var text = String(value)
+    var hash = 2166136261
+    for (var i = 0; i < text.length; i += 1) {
+      hash ^= text.charCodeAt(i)
+      hash = Math.imul(hash, 16777619)
+    }
+    return (hash >>> 0).toString(36)
+  }
+
+  function timeZoneGuess() {
+    try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai' } catch (error) { return 'Asia/Shanghai' }
+  }
+
+  function pad2(value) { return String(value).padStart(2, '0') }
+  function sameDay(a, b) {
+    var left = new Date(a), right = new Date(b)
+    return left.getFullYear() === right.getFullYear() && left.getMonth() === right.getMonth() && left.getDate() === right.getDate()
+  }
+  function relativeTime(ms) {
+    if (!ms) return ''
+    var date = new Date(Number(ms)), now = new Date()
+    if (isNaN(date.getTime())) return ''
+    if (sameDay(date, now)) return pad2(date.getHours()) + ':' + pad2(date.getMinutes())
+    var yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
+    if (sameDay(date, yesterday)) return '昨天'
+    var days = (now.getTime() - date.getTime()) / 86400000
+    if (days > 0 && days < 7) return '周' + '日一二三四五六'.charAt(date.getDay())
+    if (date.getFullYear() === now.getFullYear()) return (date.getMonth() + 1) + '月' + date.getDate() + '日'
+    return date.getFullYear() + '年' + (date.getMonth() + 1) + '月' + date.getDate() + '日'
+  }
+  function dayLabel(ms) {
+    var date = new Date(Number(ms)), now = new Date()
+    if (isNaN(date.getTime())) return ''
+    if (sameDay(date, now)) return '今天'
+    var yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
+    if (sameDay(date, yesterday)) return '昨天'
+    var week = '日一二三四五六'.charAt(date.getDay())
+    if (date.getFullYear() === now.getFullYear()) return (date.getMonth() + 1) + '月' + date.getDate() + '日 · 周' + week
+    return date.getFullYear() + '年' + (date.getMonth() + 1) + '月' + date.getDate() + '日'
+  }
+  function timeOnly(ms) {
+    var date = new Date(Number(ms))
+    if (!ms || isNaN(date.getTime())) return ''
+    return pad2(date.getHours()) + ':' + pad2(date.getMinutes())
+  }
+  function dayKey(ms) {
+    var date = new Date(Number(ms))
+    if (isNaN(date.getTime())) return ''
+    return date.getFullYear() + '-' + (date.getMonth() + 1) + '-' + date.getDate()
+  }
+  function escapeHtml(value) { return esc(value) }
+
+  var storedSessions = loadStored(STORAGE.sessions, null)
+  var storedConfig = sanitizeConfig(loadStored(STORAGE.config, null))
+  var initialHash = window.location.hash || ''
+
+  var state = {
+    config: storedConfig,
+    sessions: storedSessions && Array.isArray(storedSessions.sessions) ? storedSessions.sessions : [],
+    sessionsAt: storedSessions ? Number(storedSessions.savedAt) || 0 : 0,
+    sessionsLoaded: false,
+    sessionsError: null,
+    sessionsFetchPromise: null,
+    lastServerUrl: loadStored(STORAGE.lastServer, '') || '',
+    filter: 'all',
+    query: '',
+    online: false,
+    netKnown: false,
+    route: { name: 'boot' },
+    sse: { abort: null, connected: false, attempt: 0, retryTimer: null, refreshTimer: null },
+    chat: {
+      id: null, detail: null, error: null, loading: false, detailLoading: false,
+      olderLoading: false, signature: '', pending: [], drafts: loadStored(STORAGE.drafts, {}) || {},
+      sendMode: 'queue', sendBusy: false, fromList: false, lastFetch: 0, awaitingSendSince: 0,
+      lastPendingLen: 0,
+    },
+    ui: { sheet: null, newCwd: '', projects: [], newBusy: false },
+    booted: false,
+    toastTimer: null,
+  }
+  var elements = {}
+  var tickHandle = null
+
+  function setupElements() {
+    ;[
+      'app', 'boot', 'connectView', 'connectForm', 'serverUrlInput', 'pairCodeInput', 'connectError',
+      'connectSubmit', 'connectSubmitText', 'importLinkBtn', 'listView', 'serverChip', 'serverChipText',
+      'settingsBtn', 'listKicker', 'newSessionBtn', 'runSummary', 'refreshListBtn', 'searchInput',
+      'clearSearchBtn', 'filterRow', 'countAll', 'countRunning', 'listBanner', 'listBannerText', 'listBannerBtn',
+      'listScroll', 'sessionList', 'chatView', 'chatBackBtn', 'chatTitle', 'chatSub', 'chatSubText', 'stopBtn',
+      'chatRefreshBtn', 'chatBanner', 'chatBannerText', 'chatBannerBtn', 'chatScroll', 'chatInner',
+      'composerModeRow', 'modeToggle', 'modeToggleText', 'queueHint', 'composerInput', 'sendBtn',
+      'sheetBackdrop', 'newSheet', 'newSheetCloseBtn', 'newProjectList', 'newProjectNote', 'newCancelBtn',
+      'newCreateBtn', 'settingsSheet', 'settingsCloseBtn', 'settingsServerName', 'settingsDeviceName',
+      'settingsOnline', 'settingsUrl', 'settingsBridgeVersion', 'settingsDshVersion', 'settingsDeviceId',
+      'disconnectBtn', 'toast',
+    ].forEach(function (id) { elements[id] = byId(id) })
+  }
+
+  function showToast(message) {
+    if (!elements.toast) return
+    elements.toast.textContent = message
+    elements.toast.classList.add('is-visible')
+    clearTimeout(state.toastTimer)
+    state.toastTimer = setTimeout(function () { elements.toast.classList.remove('is-visible') }, 2500)
+  }
+
+  function showOnly(name) {
+    elements.connectView.hidden = name !== 'connect'
+    elements.listView.hidden = name !== 'list'
+    elements.chatView.hidden = name !== 'chat'
+    elements.app.dataset.view = name
+    if (name !== 'boot') {
+      elements.boot.classList.add('is-done')
+      state.booted = true
+    }
+  }
+
+  /* ---------------- network ---------------- */
+
+  function setOnline(value) {
+    var wasKnown = state.netKnown
+    var wasOnline = state.online
+    state.netKnown = true
+    state.online = Boolean(value)
+    if (!state.online && wasOnline) {
+      // A failed API request usually means the LAN path dropped. Let the
+      // background poller prove it is back and rebuild the event stream then.
+      state.sse.connected = false
+    } else if (state.online && wasKnown && !wasOnline && state.config) {
+      startEvents()
+    }
+    updateConnectionUi()
+  }
+
+  function updateConnectionUi() {
+    var offline = state.netKnown && !state.online && Boolean(state.config)
+    if (elements.serverChip) {
+      elements.serverChip.classList.toggle('is-offline', offline)
+      elements.serverChipText.textContent = !state.config ? '未连接' : offline ? '连接中断' : (state.config.server && state.config.server.name) || '已连接'
+    }
+    if (elements.listBanner) {
+      elements.listBanner.hidden = !offline
+      if (offline) elements.listBannerText.textContent = '与电脑的连接中断，正在重试…'
+    }
+    if (elements.chatBanner) {
+      elements.chatBanner.hidden = !(offline && state.route.name === 'chat')
+      if (offline) elements.chatBannerText.textContent = '连接中断，正在尝试重新连接电脑…'
+    }
+    if (elements.settingsOnline) {
+      elements.settingsOnline.classList.toggle('is-offline', offline)
+      elements.settingsOnline.querySelector('span').textContent = offline ? '离线' : '在线'
+    }
+  }
+
+  async function apiFetch(pathname, options) {
+    options = options || {}
+    if (!state.config) throw makeError('No connection', 'NO_CONFIG')
+    var controller = new AbortController()
+    var timedOut = false
+    var timeout = options.timeout || 18000
+    var timer = setTimeout(function () { timedOut = true; controller.abort() }, timeout)
+    var onAbort = null
+    if (options.signal) {
+      if (options.signal.aborted) controller.abort()
+      else {
+        onAbort = function () { controller.abort() }
+        options.signal.addEventListener('abort', onAbort, { once: true })
+      }
+    }
+    var headers = {}
+    if (options.auth !== false) headers.Authorization = 'Bearer ' + state.config.token
+    var init = { method: options.method || 'GET', headers: headers, cache: 'no-store', signal: controller.signal }
+    if (options.body !== undefined) {
+      headers['Content-Type'] = 'application/json'
+      init.body = JSON.stringify(options.body)
+    }
+    try {
+      var response = await fetch(state.config.baseUrl + pathname, init)
+      var data = null
+      try { data = await response.json() } catch (error) {}
+      if (response.status === 401 && options.auth !== false) {
+        handleUnauthorized()
+        throw makeError('Paired device token expired', 'UNAUTHORIZED', { status: 401 })
+      }
+      if (!response.ok) {
+        var message = data && data.message ? data.message : '电脑返回了错误（' + response.status + '）'
+        throw makeError(message, (data && data.error) || ('HTTP_' + response.status), { status: response.status })
+      }
+      if (options.auth !== false) setOnline(true)
+      return data
+    } catch (error) {
+      if (error && (error.code === 'UNAUTHORIZED' || (typeof error.code === 'string' && error.code.indexOf('HTTP_') === 0))) throw error
+      if (error && error.code && error.code !== 'UNKNOWN' && error.name === 'Error' && error.status) throw error
+      if (timedOut) {
+        if (options.auth !== false) setOnline(false)
+        throw makeError('Request timed out', 'TIMEOUT', { isNetwork: true })
+      }
+      if (error && error.name === 'AbortError' && options.signal && options.signal.aborted) throw makeError('Aborted', 'ABORTED')
+      if (options.auth !== false) setOnline(false)
+      throw makeError('Network request failed', 'NETWORK', { isNetwork: true })
+    } finally {
+      clearTimeout(timer)
+      if (options.signal && onAbort) options.signal.removeEventListener('abort', onAbort)
+    }
+  }
+
+  function handleUnauthorized() {
+    if (!state.config) return
+    var lastBase = state.config.baseUrl
+    stopEvents()
+    state.config = null
+    state.lastServerUrl = lastBase
+    saveStored(STORAGE.lastServer, lastBase)
+    removeStored(STORAGE.config)
+    state.sessions = []
+    state.sessionsLoaded = false
+    state.sessionsError = null
+    state.netKnown = false
+    state.online = false
+    state.chat.id = null
+    state.chat.detail = null
+    state.chat.pending = []
+    closeSheet(false)
+    if (window.history && window.history.replaceState) window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    showConnect({ baseUrl: lastBase })
+    showToast('这台手机的配对已经失效，请重新连接。')
+  }
+
+  /* ---------------- event stream ---------------- */
+
+  function stopEvents() {
+    var sse = state.sse
+    if (sse.retryTimer) { clearTimeout(sse.retryTimer); sse.retryTimer = null }
+    if (sse.refreshTimer) { clearTimeout(sse.refreshTimer); sse.refreshTimer = null }
+    if (sse.abort) {
+      var previous = sse.abort
+      sse.abort = null
+      try { previous.abort() } catch (error) {}
+    }
+    sse.connected = false
+  }
+
+  function startEvents() {
+    stopEvents()
+    state.sse.attempt = 0
+    connectEvents()
+  }
+
+  async function connectEvents() {
+    if (!state.config) return
+    if (state.sse.abort) {
+      try { state.sse.abort.abort() } catch (error) {}
+    }
+    var config = state.config
+    var controller = new AbortController()
+    state.sse.abort = controller
+    try {
+      var response = await fetch(config.baseUrl + '/api/events', {
+        method: 'GET', headers: { Authorization: 'Bearer ' + config.token }, cache: 'no-store', signal: controller.signal,
+      })
+      if (response.status === 401) {
+        handleUnauthorized()
+        return
+      }
+      if (!response.ok || !response.body) throw new Error('events unavailable')
+      state.sse.attempt = 0
+      state.sse.connected = true
+      var reader = response.body.getReader()
+      var decoder = new TextDecoder()
+      var buffer = ''
+      while (true) {
+        var chunk = await reader.read()
+        if (chunk.done) break
+        buffer += decoder.decode(chunk.value, { stream: true })
+        var boundary
+        while ((boundary = buffer.indexOf('\n\n')) >= 0) {
+          var raw = buffer.slice(0, boundary)
+          buffer = buffer.slice(boundary + 2)
+          var eventName = 'message'
+          var dataLines = []
+          raw.split('\n').forEach(function (line) {
+            if (line.indexOf('event:') === 0) eventName = line.slice(6).trim()
+            else if (line.indexOf('data:') === 0) dataLines.push(line.slice(5).trim())
+          })
+          if (!dataLines.length) continue
+          var data = null
+          try { data = JSON.parse(dataLines.join('\n')) } catch (error) {}
+          if (eventName === 'hello') {
+            state.sse.connected = true
+            if (!state.netKnown) setOnline(true)
+          } else if (eventName === 'changed' && data) {
+            onServerChanged(data)
+          }
+        }
+      }
+      throw new Error('event stream ended')
+    } catch (error) {
+      if (controller.signal.aborted || state.sse.abort !== controller) return
+      state.sse.connected = false
+      state.sse.abort = null
+      if (!state.config) return
+      var delay = Math.min(20000, 1300 * Math.pow(1.65, state.sse.attempt))
+      state.sse.attempt = Math.min(8, state.sse.attempt + 1)
+      state.sse.retryTimer = setTimeout(function () { state.sse.retryTimer = null; connectEvents() }, delay)
+    }
+  }
+
+  function onServerChanged(data) {
+    state.sse.connected = true
+    clearTimeout(state.sse.refreshTimer)
+    state.sse.refreshTimer = setTimeout(function () {
+      state.sse.refreshTimer = null
+      if (!state.config) return
+      if (state.route.name === 'list') {
+        refreshSessions({ silent: true })
+      } else if (state.route.name === 'chat' && state.chat.id) {
+        var changed = Array.isArray(data && data.sessions) ? data.sessions : []
+        if (!changed.length || changed.indexOf(state.chat.id) >= 0) loadChat(state.chat.id, { silent: true })
+      }
+    }, 160)
+  }
+
+  /* ---------------- connect ---------------- */
+
+  function deviceName() {
+    try {
+      if (window.DSHPocket && typeof window.DSHPocket.getDeviceName === 'function') {
+        var fromNative = String(window.DSHPocket.getDeviceName() || '').trim()
+        if (fromNative) return fromNative.slice(0, 48)
+      }
+    } catch (error) {}
+    var saved = loadStored(STORAGE.deviceName, '')
+    if (saved) return String(saved).slice(0, 48)
+    var ua = navigator.userAgent || ''
+    var model = /Android[^;]*;\s*([^;)]+?)(?:\s+Build\/|\))/i.exec(ua)
+    var name = model && model[1] ? model[1].trim() : (/iPhone|iPad|Android/i.test(ua) ? '我的手机' : '手机浏览器')
+    saveStored(STORAGE.deviceName, name)
+    return name
+  }
+
+  function showConnect(options) {
+    options = options || {}
+    state.route = { name: 'connect' }
+    closeSheet(false)
+    showOnly('connect')
+    elements.serverUrlInput.value = options.baseUrl || state.lastServerUrl || ((window.location.protocol === 'http:' || window.location.protocol === 'https:') ? window.location.origin : '')
+    elements.pairCodeInput.value = options.code ? formatCode(options.code) : ''
+    elements.connectError.hidden = true
+    elements.connectError.textContent = ''
+    setConnectBusy(false)
+    updateConnectionUi()
+  }
+
+  function setConnectBusy(busy) {
+    elements.connectSubmit.disabled = busy
+    elements.connectSubmit.classList.toggle('is-loading', busy)
+    elements.connectSubmitText.textContent = busy ? '正在连接…' : '连接我的 DSH'
+    elements.serverUrlInput.disabled = busy
+    elements.pairCodeInput.disabled = busy
+  }
+
+  function showConnectError(message) {
+    elements.connectError.textContent = message
+    elements.connectError.hidden = false
+  }
+
+  async function attemptPair(baseUrl, code) {
+    var hadConfig = Boolean(state.config)
+    if (!baseUrl) { showConnectError('电脑地址格式不正确。例如 http://192.168.1.8:47821'); return false }
+    var rawCode = normalizeCode(code)
+    if (rawCode.length !== 8) { showConnectError('请输入电脑配对中心里的 8 位配对码。'); return false }
+    elements.connectError.hidden = true
+    setConnectBusy(true)
+    var controller = new AbortController()
+    var timer = setTimeout(function () { controller.abort() }, 16000)
+    try {
+      var response = await fetch(baseUrl + '/api/pair', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: rawCode, deviceName: deviceName() }),
+        cache: 'no-store', signal: controller.signal,
+      })
+      var data = null
+      try { data = await response.json() } catch (error) {}
+      if (!response.ok || !data || !data.token) {
+        var error = makeError((data && data.message) || '配对失败，请刷新电脑上的配对码。', (data && data.error) || 'PAIR_FAILED', { status: response.status })
+        if (data && data.error) error.isPairServer = true
+        throw error
+      }
+      var newConfig = sanitizeConfig({
+        baseUrl: baseUrl, token: data.token, device: data.device, server: data.server, pairedAt: Date.now(),
+      })
+      if (!newConfig) throw makeError('电脑返回的数据不完整。', 'BAD_PAIR_RESPONSE')
+      state.config = newConfig
+      saveStored(STORAGE.config, newConfig)
+      state.lastServerUrl = baseUrl
+      saveStored(STORAGE.lastServer, baseUrl)
+      state.sessions = []
+      state.sessionsAt = 0
+      state.sessionsLoaded = false
+      state.sessionsError = null
+      state.netKnown = false
+      state.online = false
+      removeStored(STORAGE.sessions)
+      state.chat.id = null
+      state.chat.detail = null
+      state.chat.pending = []
+      state.chat.drafts = {}
+      removeStored(STORAGE.drafts)
+      state.chat.error = null
+      state.chat.loading = false
+      state.chat.sendBusy = false
+      setConnectBusy(false)
+      stopEvents()
+      startEvents()
+      if (window.history && window.history.replaceState) window.history.replaceState(null, '', '#/sessions')
+      showToast('已连接到 ' + ((newConfig.server && newConfig.server.name) || '你的电脑'))
+      await openList({ fresh: true })
+      return true
+    } catch (error) {
+      setConnectBusy(false)
+      if (error && error.name === 'AbortError') error = makeError('Request timed out', 'TIMEOUT', { isNetwork: true })
+      else if (!error || (!error.isPairServer && !error.isNetwork && !error.status)) error = makeError('Network request failed', 'NETWORK', { isNetwork: true })
+      if (hadConfig && state.config) {
+        showToast(errorMessage(error))
+        if (window.history && window.history.replaceState) window.history.replaceState(null, '', '#/sessions')
+        await openList({})
+      } else {
+        showConnectError(errorMessage(error))
+      }
+      return false
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  function onConnectSubmit(event) {
+    event.preventDefault()
+    if (elements.connectSubmit.disabled) return
+    var base = normalizeBaseUrl(elements.serverUrlInput.value)
+    if (!base) { showConnectError('电脑地址格式不正确。例如 http://192.168.1.8:47821'); return }
+    var code = normalizeCode(elements.pairCodeInput.value)
+    if (code.length !== 8) { showConnectError('请输入电脑配对中心里的 8 位配对码。'); return }
+    attemptPair(base, code)
+  }
+
+  function applyPairLinkText(value) {
+    var parsed = parsePairLink(value)
+    if (!parsed || !parsed.baseUrl) {
+      if (state.config) showToast('没有识别到配对链接。')
+      else showConnectError('没有识别到配对链接，请确认复制的是电脑配对中心生成的链接。')
+      return false
+    }
+    var hadConfig = Boolean(state.config)
+    if (!parsed.code) {
+      if (!hadConfig) {
+        showConnect({ baseUrl: parsed.baseUrl })
+        elements.pairCodeInput.focus()
+        showToast('电脑地址已填入，请继续输入配对码。')
+      } else {
+        showToast('这个链接里没有配对码。')
+      }
+      return true
+    }
+    if (hadConfig && state.config.baseUrl === parsed.baseUrl) {
+      showToast('已经连接到这台电脑了。')
+      return true
+    }
+    showConnect({ baseUrl: parsed.baseUrl, code: formatCode(parsed.code) })
+    attemptPair(parsed.baseUrl, parsed.code)
+    return true
+  }
+
+  function handlePairLink(link) {
+    if (!link) return
+    applyPairLinkText(link)
+  }
+
+  async function importFromClipboard() {
+    var text = ''
+    try {
+      if (window.DSHPocket && typeof window.DSHPocket.readClipboardText === 'function') {
+        var nativeText = window.DSHPocket.readClipboardText()
+        if (nativeText && typeof nativeText.then === 'function') nativeText = await nativeText
+        text = String(nativeText || '')
+      } else if (navigator.clipboard && navigator.clipboard.readText) {
+        text = await navigator.clipboard.readText()
+      }
+    } catch (error) {}
+    if (!String(text || '').trim()) {
+      try { text = window.prompt('粘贴配对链接（dshpocket://… 或 http://…/m/#pair=…）', '') || '' } catch (error) { text = '' }
+    }
+    if (String(text || '').trim()) applyPairLinkText(text)
+  }
+
+  function handleUnauthorizedPlaceholder() {}
+
+  /* ---------------- session list ---------------- */
+
+  function sessionTitle(session) { return (session && session.title) || '未命名对话' }
+  function sessionWorkspace(session) { return (session && (session.workspace || session.cwd)) || '' }
+  function sessionPreview(session) { return (session && session.preview) || '打开查看对话' }
+
+  function sessionCard(session, index) {
+    var workspace = sessionWorkspace(session) || '默认工作区'
+    var title = sessionTitle(session)
+    var preview = sessionPreview(session)
+    var tone = Math.abs(parseInt(hashText(workspace + title), 36)) % 5
+    var chars = Array.from(workspace.replace(/^[\\/]+/, '').trim() || title.trim() || '对')
+    var initial = (chars[0] || '对').toUpperCase()
+    var badges = ''
+    if (session.running) badges += '<span class="status-badge"><i></i>运行中</span>'
+    if (session.origin === 'rewind') badges += '<span class="soft-badge">分支</span>'
+    else if (session.origin === 'side') badges += '<span class="soft-badge">旁支</span>'
+    return [
+      '<button type="button" class="session-card' + (session.running ? ' is-running' : '') + '" data-session-id="' + esc(session.id) + '" aria-label="打开会话：' + esc(title) + '" style="animation-delay:' + Math.min(index * 35, 210) + 'ms">',
+      '  <span class="session-tile" data-tone="' + tone + '">' + esc(initial) + '</span>',
+      '  <span class="session-body">',
+      '    <span class="session-meta">',
+      '      <span class="session-workspace"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.4h7a2 2 0 0 1 2 2v6.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7.5Z"/></svg><span>' + esc(workspace.split(/[\\/]/).pop() || workspace) + '</span></span>',
+      '      <span class="session-time">' + esc(relativeTime(session.updatedAt)) + '</span>',
+      '    </span>',
+      '    <span class="session-title">' + esc(title) + '</span>',
+      '    <span class="session-preview">' + esc(preview) + '</span>',
+      badges ? '    <span class="session-foot">' + badges + '</span>' : '',
+      '  </span>',
+      '  <svg class="session-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>',
+      '</button>',
+    ].join('')
+  }
+
+  function skeletonCards(count) {
+    var html = ''
+    for (var i = 0; i < count; i += 1) {
+      html += [
+        '<div class="skeleton-card" aria-hidden="true">',
+        '  <div class="skeleton skeleton-tile"></div>',
+        '  <div class="skeleton-lines"><div class="skeleton s1"></div><div class="skeleton s2"></div><div class="skeleton s3"></div><div class="skeleton s4"></div></div>',
+        '</div>',
+      ].join('')
+    }
+    return html
+  }
+
+  function listEmptyHtml(kind, message) {
+    if (kind === 'error') {
+      return [
+        '<div class="list-empty">',
+        '  <img class="empty-art" src="icon.svg" alt="" style="opacity:.5;border-radius:22px">',
+        '  <strong>暂时读不到会话</strong>',
+        '  <p>' + esc(message || '请确认手机和电脑还在同一个 Wi-Fi，并且 DSH 仍在运行。') + '</p>',
+        '  <button type="button" class="empty-action" data-list-action="retry">再试一次</button>',
+        '</div>',
+      ].join('')
+    }
+    if (kind === 'filter') {
+      return [
+        '<div class="list-empty">',
+        '  <img class="empty-art" src="icon.svg" alt="" style="opacity:.5;border-radius:22px">',
+        '  <strong>没有符合条件的会话</strong>',
+        '  <p>换个关键词，或者清除筛选看看全部会话。</p>',
+        '  <button type="button" class="empty-action is-ghost" data-list-action="clear">清除筛选</button>',
+        '</div>',
+      ].join('')
+    }
+    return [
+      '<div class="list-empty">',
+      '  <img class="empty-art" src="icon.svg" alt="" style="opacity:.85;border-radius:24px">',
+      '  <strong>这里还没有会话</strong>',
+      '  <p>在电脑上开始一个对话，或者直接从手机新建，然后给 DSH 发第一条消息。</p>',
+      '  <button type="button" class="empty-action" data-list-action="new">开始第一个对话</button>',
+      '</div>',
+    ].join('')
+  }
+
+  function renderList() {
+    if (!elements.sessionList) return
+    var all = state.sessions || []
+    var running = all.filter(function (session) { return session.running }).length
+    elements.countAll.textContent = String(all.length)
+    elements.countRunning.textContent = String(running)
+    elements.listKicker.textContent = '连接至 ' + ((state.config && state.config.server && state.config.server.name) || '我的电脑')
+    elements.runSummary.classList.toggle('has-running', running > 0)
+    var summarySpan = elements.runSummary.querySelector('span')
+    summarySpan.innerHTML = running > 0
+      ? '<b>' + running + '</b> 个正在运行 · 共 ' + all.length + ' 个会话'
+      : '共 ' + all.length + ' 个会话 · 一切安静'
+    var chips = elements.filterRow.querySelectorAll('.filter-chip')
+    for (var c = 0; c < chips.length; c += 1) {
+      var active = chips[c].dataset.filter === state.filter
+      chips[c].classList.toggle('is-active', active)
+      chips[c].setAttribute('aria-selected', active ? 'true' : 'false')
+    }
+    elements.clearSearchBtn.hidden = !state.query
+    var query = state.query.trim().toLowerCase()
+    var filtered = all.filter(function (session) {
+      if (state.filter === 'running' && !session.running) return false
+      if (!query) return true
+      return [session.title, session.preview, session.workspace, session.cwd].some(function (part) {
+        return String(part || '').toLowerCase().indexOf(query) >= 0
+      })
+    })
+    var scrollTop = elements.listScroll ? elements.listScroll.scrollTop : 0
+    var html = ''
+    if (!all.length && !state.sessionsLoaded && !state.sessionsError) {
+      html = skeletonCards(4)
+    } else if (state.sessionsError && !all.length) {
+      html = listEmptyHtml('error', errorMessage(state.sessionsError))
+    } else if (!all.length) {
+      html = listEmptyHtml('empty')
+    } else if (!filtered.length) {
+      html = listEmptyHtml('filter')
+    } else {
+      html = filtered.map(function (session, index) { return sessionCard(session, index) }).join('')
+    }
+    elements.sessionList.innerHTML = html
+    if (elements.listScroll) elements.listScroll.scrollTop = scrollTop
+  }
+
+  async function openList(options) {
+    options = options || {}
+    state.route = { name: 'list' }
+    state.chat.id = null
+    state.chat.detail = null
+    state.chat.error = null
+    state.chat.pending = []
+    state.chat.signature = ''
+    state.chat.loading = false
+    state.chat.detailLoading = false
+    state.chat.olderLoading = false
+    state.chat.sendBusy = false
+    state.chat.awaitingSendSince = 0
+    closeSheet(false)
+    showOnly('list')
+    renderList()
+    updateConnectionUi()
+    var fresh = Boolean(options.fresh)
+    if (fresh || !state.sessionsLoaded) await refreshSessions({ silent: state.sessions.length > 0 })
+    else if (Date.now() - state.sessionsAt > 12000) refreshSessions({ silent: true })
+  }
+
+  function refreshSessions(options) {
+    options = options || {}
+    if (!state.config) return Promise.resolve()
+    if (state.sessionsFetchPromise) return state.sessionsFetchPromise
+    var promise = (async function () {
+      try {
+        var result = await apiFetch('/api/sessions', { timeout: 28000 })
+        if (!state.config) return
+        state.sessions = Array.isArray(result.sessions) ? result.sessions : []
+        state.sessionsAt = Date.now()
+        state.sessionsLoaded = true
+        state.sessionsError = null
+        saveStored(STORAGE.sessions, { sessions: state.sessions, savedAt: state.sessionsAt })
+        if (state.route.name === 'list') {
+          renderList()
+        } else if (state.route.name === 'chat') {
+          renderChatHeader()
+        }
+      } catch (error) {
+        if (error && error.code === 'UNAUTHORIZED') return
+        state.sessionsError = error
+        state.sessionsLoaded = true
+        if (state.route.name === 'list') renderList()
+        if (state.route.name === 'chat') renderChatHeader()
+        updateConnectionUi()
+      } finally {
+        state.sessionsFetchPromise = null
+        elements.refreshListBtn.classList.remove('is-spinning')
+      }
+    })()
+    state.sessionsFetchPromise = promise
+    return promise
+  }
+
+  async function manualRefreshList() {
+    if (!state.config) return
+    elements.refreshListBtn.classList.add('is-spinning')
+    await refreshSessions({ silent: true })
+    elements.refreshListBtn.classList.remove('is-spinning')
+    if (state.sessionsError && state.config) showToast(errorMessage(state.sessionsError))
+  }
+
+  /* ---------------- new session & settings sheets ---------------- */
+
+  function openSheet(name) {
+    state.ui.sheet = name
+    elements.sheetBackdrop.hidden = !name
+    elements.newSheet.hidden = name !== 'new'
+    elements.settingsSheet.hidden = name !== 'settings'
+    if (name === 'new') prepareNewSheet()
+    if (name === 'settings') prepareSettingsSheet()
+  }
+
+  function closeSheet(clearState) {
+    if (clearState === undefined) clearState = true
+    state.ui.sheet = null
+    elements.sheetBackdrop.hidden = true
+    elements.newSheet.hidden = true
+    elements.settingsSheet.hidden = true
+    if (clearState) state.ui.newBusy = false
+  }
+
+  function prepareNewSheet() {
+    var seen = {}
+    var projects = []
+    state.sessions.forEach(function (session) {
+      var cwd = session.cwd || ''
+      if (!cwd || seen[cwd]) return
+      seen[cwd] = true
+      projects.push({ cwd: cwd, name: session.workspace || cwd.split(/[\\/]/).filter(Boolean).pop() || cwd })
+    })
+    projects = projects.slice(0, 8)
+    state.ui.projects = projects
+    if (state.ui.newCwd && !projects.some(function (item) { return item.cwd === state.ui.newCwd })) state.ui.newCwd = ''
+    renderProjects()
+  }
+
+  function renderProjects() {
+    var options = [{ cwd: '', name: 'DSH 默认工作目录', sub: '使用 DSH 当前的默认设置' }].concat(state.ui.projects.map(function (project) {
+      return { cwd: project.cwd, name: project.name, sub: project.cwd }
+    }))
+    var html = options.map(function (item) {
+      var selected = state.ui.newCwd === item.cwd
+      return [
+        '<button type="button" class="project-option' + (selected ? ' is-selected' : '') + '" role="radio" aria-checked="' + (selected ? 'true' : 'false') + '" data-cwd="' + esc(item.cwd) + '">',
+        '  <span class="project-icon">' + esc(Array.from(item.name.replace(/^[\\/]+/, '').trim() || 'D')[0].toUpperCase()) + '</span>',
+        '  <span class="project-copy"><strong>' + esc(item.name) + '</strong><code>' + esc(item.sub) + '</code></span>',
+        '  <span class="project-check"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>',
+        '</button>',
+      ].join('')
+    }).join('')
+    elements.newProjectList.innerHTML = html
+    var selectedProject = state.ui.projects.filter(function (project) { return project.cwd === state.ui.newCwd })[0]
+    elements.newProjectNote.textContent = selectedProject
+      ? '新会话将在 “' + selectedProject.name + '” 中创建，并继承 DSH 的默认模型设置。'
+      : '会话会在 DSH 的默认工作目录中创建。'
+    elements.newCreateBtn.disabled = state.ui.newBusy
+    elements.newCreateBtn.textContent = state.ui.newBusy ? '正在创建…' : '创建并开始'
+  }
+
+  function prepareSettingsSheet() {
+    var config = state.config
+    if (!config) return
+    elements.settingsServerName.textContent = (config.server && config.server.name) || '我的电脑'
+    elements.settingsDeviceName.textContent = '此手机 · ' + ((config.device && config.device.name) || '已配对')
+    elements.settingsUrl.textContent = config.baseUrl.replace(/^https?:\/\//, '')
+    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.0.0')
+    elements.settingsDshVersion.textContent = 'v' + ((config.server && config.server.dshVersion) || '—')
+    elements.settingsDeviceId.textContent = (config.device && config.device.name) || '已配对'
+    updateConnectionUi()
+  }
+
+  async function createNewSession() {
+    if (state.ui.newBusy || !state.config) return
+    state.ui.newBusy = true
+    renderProjects()
+    try {
+      var body = state.ui.newCwd ? { cwd: state.ui.newCwd } : {}
+      var result = await apiFetch('/api/sessions', { method: 'POST', body: body, timeout: 24000 })
+      state.ui.newBusy = false
+      if (!result || !result.sessionId) throw makeError('电脑没有返回新会话的标识。', 'BAD_CREATE_RESPONSE')
+      closeSheet(false)
+      state.ui.newCwd = ''
+      showToast('新对话已就绪，发条消息开始吧。')
+      if (window.history && window.history.pushState) window.history.pushState({ dshpocket: true }, '', '#/session/' + encodeURIComponent(result.sessionId))
+      state.chat.fromList = true
+      openChat(result.sessionId, { fromHistory: true })
+      refreshSessions({ silent: true })
+    } catch (error) {
+      state.ui.newBusy = false
+      renderProjects()
+      if (error && error.code !== 'UNAUTHORIZED') showToast(errorMessage(error))
+    }
+  }
+
+  function disconnectPhone() {
+    if (!state.config) return
+    var name = (state.config.server && state.config.server.name) || '这台电脑'
+    if (!window.confirm('在这台手机上断开与 “' + name + '” 的连接吗？\n之后需要重新配对才能继续使用。')) return
+    var lastBase = state.config.baseUrl
+    stopEvents()
+    state.config = null
+    state.lastServerUrl = lastBase
+    saveStored(STORAGE.lastServer, lastBase)
+    removeStored(STORAGE.config)
+    removeStored(STORAGE.sessions)
+    state.sessions = []
+    state.sessionsLoaded = false
+    state.sessionsError = null
+    state.chat.id = null
+    state.chat.detail = null
+    state.chat.pending = []
+    state.chat.drafts = {}
+    removeStored(STORAGE.drafts)
+    state.netKnown = false
+    state.online = false
+    closeSheet(false)
+    if (window.history && window.history.replaceState) window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    showConnect({ baseUrl: lastBase })
+    showToast('已在这台手机上断开连接。')
+  }
+
+  /* ---------------- chat ---------------- */
+
+  function cachedSession(id) {
+    return state.sessions.filter(function (session) { return session.id === id })[0] || null
+  }
+
+  function openChat(id, options) {
+    options = options || {}
+    if (!state.config || !id) return
+    var fromHistory = Boolean(options.fromHistory)
+    if (options.pushHistory && window.history && window.history.pushState) {
+      window.history.pushState({ dshpocket: true }, '', '#/session/' + encodeURIComponent(id))
+      state.chat.fromList = true
+    } else if (options.replaceHistory && window.history && window.history.replaceState) {
+      window.history.replaceState(null, '', '#/session/' + encodeURIComponent(id))
+      state.chat.fromList = false
+    } else if (fromHistory) {
+      state.chat.fromList = true
+    } else if (window.history && window.history.replaceState) {
+      window.history.replaceState(null, '', '#/session/' + encodeURIComponent(id))
+      state.chat.fromList = false
+    }
+    state.route = { name: 'chat', sessionId: id }
+    state.chat.id = id
+    state.chat.detail = null
+    state.chat.error = null
+    state.chat.loading = true
+    state.chat.detailLoading = false
+    state.chat.olderLoading = false
+    state.chat.signature = ''
+    state.chat.pending = []
+    state.chat.sendMode = 'queue'
+    state.chat.sendBusy = false
+    state.chat.awaitingSendSince = 0
+    state.chat.lastFetch = 0
+    state.chat.lastPendingLen = 0
+    closeSheet(false)
+    var draft = state.chat.drafts[id] || ''
+    elements.composerInput.value = draft
+    autosizeInput()
+    showOnly('chat')
+    renderChatHeader()
+    elements.chatInner.innerHTML = skeletonMessages()
+    updateComposer()
+    updateConnectionUi()
+    elements.chatScroll.scrollTop = 0
+    loadChat(id, { initial: true })
+  }
+
+  function chatBack() {
+    if (state.route.name !== 'chat') return
+    if (state.chat.fromList) {
+      if (window.history) window.history.back()
+      setTimeout(function () {
+        if (state.route.name === 'chat') {
+          if (window.history && window.history.replaceState) window.history.replaceState(null, '', '#/sessions')
+          openList({})
+        }
+      }, 350)
+    } else {
+      if (window.history && window.history.replaceState) window.history.replaceState(null, '', '#/sessions')
+      openList({})
+    }
+  }
+
+  function renderChatHeader() {
+    var detail = state.chat.detail
+    var cached = cachedSession(state.chat.id)
+    var title = (detail && detail.session && detail.session.title) || (cached && cached.title) || '会话'
+    elements.chatTitle.textContent = title
+    var running = detail ? Boolean(detail.state && detail.state.running) : Boolean(cached && cached.running)
+    var activity = detail && detail.activity
+    var sub = ''
+    if (!detail && state.chat.error) sub = '读取失败'
+    else if (!detail) sub = running ? 'DSH 正在处理…' : '正在读取对话'
+    else if (running) sub = activity && activity.kind === 'tool' ? '正在使用 ' + activity.name + '…' : 'DSH 正在思考与生成…'
+    else sub = (detail.session && detail.session.workspace) ? detail.session.workspace + ' · 已同步' : '对话已同步'
+    elements.chatSubText.textContent = sub
+    elements.chatSub.classList.toggle('is-running', running)
+    elements.stopBtn.hidden = !running
+  }
+
+  function skeletonMessages() {
+    return [
+      '<div class="skeleton-msg user"><div class="skeleton skeleton-bubble"></div></div>',
+      '<div class="skeleton-msg assistant"><div class="skeleton skeleton-bubble"></div></div>',
+      '<div class="skeleton-msg user"><div class="skeleton skeleton-bubble" style="width:44%;height:43px"></div></div>',
+      '<div class="skeleton-msg assistant"><div class="skeleton skeleton-bubble" style="height:124px"></div></div>',
+    ].join('')
+  }
+
+  function chatSignature() {
+    var detail = state.chat.detail
+    if (!detail) return ''
+    return hashText(JSON.stringify({
+      s: detail.state || null,
+      a: detail.activity || null,
+      t: detail.session && detail.session.title,
+      r: detail.session && detail.session.running,
+      h: Boolean(detail.hasMore),
+      n: detail.nextBefore,
+      m: (detail.messages || []).map(function (m) { return [m.id, m.seq, m.time, m.text] }),
+    }))
+  }
+
+  function messageHtml(message) {
+    if (message.role === 'user') {
+      var pending = Boolean(message.pending)
+      return [
+        '<div class="msg-row user">',
+        '  <div class="user-wrap">',
+        '    <div class="user-bubble' + (pending ? ' is-pending' : '') + '">' + esc(message.text) + '</div>',
+        '    <div class="msg-meta' + (pending ? ' is-pending' : '') + '">' + (pending ? '发送中…' : esc(timeOnly(message.time))) + '</div>',
+        '  </div>',
+        '</div>',
+      ].join('')
+    }
+    return [
+      '<div class="msg-row assistant">',
+      '  <div class="assistant-avatar" aria-hidden="true">DSH</div>',
+      '  <div class="assistant-wrap">',
+      '    <div class="assistant-card">' + MD.render(message.text) + '</div>',
+      '    <div class="msg-meta">' + esc(timeOnly(message.time)) + '</div>',
+      '  </div>',
+      '</div>',
+    ].join('')
+  }
+
+  function typingHtml() {
+    var detail = state.chat.detail
+    if (!detail || !detail.state || !detail.state.running) return ''
+    var activity = detail.activity || {}
+    var text = activity.kind === 'tool' && activity.name ? '正在运行工具 · ' + activity.name : 'DSH 正在思考…'
+    if (detail.state.queueCount > 0) text += ' · 队列 ' + detail.state.queueCount + ' 条'
+    return [
+      '<div class="typing-row">',
+      '  <div class="assistant-avatar" aria-hidden="true">DSH</div>',
+      '  <div class="typing-card"><span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>' + esc(text) + '</span></div>',
+      '</div>',
+    ].join('')
+  }
+
+  function buildChatHtml() {
+    var detail = state.chat.detail
+    if (!detail) {
+      if (state.chat.error) {
+        return [
+          '<div class="chat-error">',
+          '  <strong>这段对话暂时打不开</strong>',
+          '  <p>' + esc(errorMessage(state.chat.error)) + '</p>',
+          '  <button type="button" data-chat-action="retry">再试一次</button>',
+          '</div>',
+        ].join('')
+      }
+      return skeletonMessages()
+    }
+    var messages = Array.isArray(detail.messages) ? detail.messages : []
+    var pending = state.chat.pending || []
+    var running = Boolean(detail.state && detail.state.running)
+    var parts = []
+    if (detail.hasMore) {
+      parts.push('<button type="button" class="load-older" data-chat-action="older"' + (state.chat.olderLoading ? ' disabled' : '') + '><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>' + (state.chat.olderLoading ? '正在加载…' : '加载更早的消息') + '</button>')
+    }
+    if (!messages.length && !pending.length && !running) {
+      parts.push([
+        '<div class="chat-empty">',
+        '  <div class="chat-empty-art"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H10l-4.6 3.3c-.66.47-1.4-.01-1.4-.84V7.5a2 2 0 0 1 2-2Z"/><path d="M8 10h8M8 13.2h5"/></svg></div>',
+        '  <strong>这段对话还是空白</strong>',
+        '  <p>在下面输入一条消息，DSH 会在电脑上继续处理。</p>',
+        '</div>',
+      ].join(''))
+    }
+    var lastDay = ''
+    function addDay(ms) {
+      var key = dayKey(ms)
+      if (!key || key === lastDay) return
+      lastDay = key
+      parts.push('<div class="day-sep"><span>' + esc(dayLabel(ms)) + '</span></div>')
+    }
+    messages.forEach(function (message) {
+      addDay(message.time)
+      parts.push(messageHtml(message))
+    })
+    pending.forEach(function (message) {
+      addDay(message.time)
+      parts.push(messageHtml(message))
+    })
+    if (running) parts.push(typingHtml())
+    return parts.join('')
+  }
+
+  function updateComposer() {
+    var detail = state.chat.detail
+    var running = Boolean(detail && detail.state && detail.state.running)
+    elements.composerModeRow.hidden = !running
+    if (running) {
+      elements.modeToggle.classList.toggle('is-steer', state.chat.sendMode === 'steer')
+      elements.modeToggleText.textContent = state.chat.sendMode === 'steer' ? '立即插话' : '排队发送'
+      var q = detail.state.queueCount || 0
+      elements.queueHint.textContent = q > 0 ? '队列 ' + q + ' 条' : '当前回复仍在运行'
+    } else if (state.chat.sendMode !== 'queue') {
+      state.chat.sendMode = 'queue'
+    }
+    var canSend = Boolean(state.config && state.chat.id && !state.chat.sendBusy && elements.composerInput.value.trim())
+    elements.sendBtn.disabled = !canSend
+    elements.sendBtn.classList.toggle('is-loading', Boolean(state.chat.sendBusy))
+    elements.sendBtn.setAttribute('aria-busy', state.chat.sendBusy ? 'true' : 'false')
+  }
+
+  function renderChat() {
+    elements.chatInner.innerHTML = buildChatHtml()
+    state.chat.lastPendingLen = state.chat.pending.length
+    renderChatHeader()
+    updateComposer()
+  }
+
+  function chatIsNearBottom() {
+    var scroller = elements.chatScroll
+    return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 140
+  }
+
+  function scrollChatBottom(smooth) {
+    var scroller = elements.chatScroll
+    try {
+      if (typeof scroller.scrollTo === 'function') scroller.scrollTo({ top: scroller.scrollHeight, behavior: smooth ? 'smooth' : 'auto' })
+      else scroller.scrollTop = scroller.scrollHeight
+    } catch (error) { scroller.scrollTop = scroller.scrollHeight }
+  }
+
+  function prunePending() {
+    var now = Date.now()
+    var detail = state.chat.detail
+    var before = state.chat.pending.length
+    state.chat.pending = state.chat.pending.filter(function (pending) {
+      var old = now - pending.sentAt
+      if (old > 180000 || (state.online && old > 60000)) return false
+      if (detail && Array.isArray(detail.messages)) {
+        var matched = detail.messages.some(function (message) {
+          return message.role === 'user' && message.text === pending.text && (message.seq == null || message.seq > pending.baselineSeq)
+        })
+        if (matched) return false
+      }
+      return true
+    })
+    if (!state.chat.pending.length) state.chat.awaitingSendSince = 0
+    return state.chat.pending.length !== before
+  }
+
+  async function loadChat(id, options) {
+    options = options || {}
+    if (!state.config || state.chat.id !== id || state.route.name !== 'chat') return
+    if (state.chat.detailLoading) return
+    var initial = Boolean(options.initial)
+    var older = Boolean(options.older)
+    var before = options.before
+    state.chat.detailLoading = true
+    if (initial) { state.chat.loading = true; state.chat.error = null }
+    try {
+      var pathname = '/api/sessions/' + encodeURIComponent(id) + '?limit=140'
+      if (older && before != null) pathname += '&before=' + encodeURIComponent(before)
+      var result = await apiFetch(pathname, { timeout: 32000 })
+      if (state.chat.id !== id || state.route.name !== 'chat') return
+      var oldHeight = elements.chatScroll.scrollHeight
+      var oldTop = elements.chatScroll.scrollTop
+      var wasNearBottom = chatIsNearBottom()
+      if (older && state.chat.detail) {
+        var previous = state.chat.detail
+        var combined = (result.messages || []).concat(previous.messages || [])
+        var seen = {}
+        var merged = []
+        combined.forEach(function (message) {
+          var key = message.id || (message.role + ':' + message.seq)
+          if (seen[key]) return
+          seen[key] = true
+          merged.push(message)
+        })
+        merged.sort(function (a, b) {
+          var left = a.seq == null ? Number.MAX_SAFE_INTEGER : a.seq
+          var right = b.seq == null ? Number.MAX_SAFE_INTEGER : b.seq
+          return left - right
+        })
+        state.chat.detail = Object.assign({}, previous, result, {
+          messages: merged,
+          session: previous.session,
+          hasMore: Boolean(result.hasMore),
+          nextBefore: result.nextBefore == null ? null : result.nextBefore,
+        })
+      } else {
+        state.chat.detail = result
+      }
+      state.chat.loading = false
+      state.chat.error = null
+      state.chat.lastFetch = Date.now()
+      prunePending()
+      var signature = chatSignature()
+      var pendingChanged = state.chat.pending.length !== state.chat.lastPendingLen
+      if (signature !== state.chat.signature || pendingChanged || older || initial) {
+        state.chat.signature = signature
+        renderChat()
+        if (older) {
+          requestAnimationFrame(function () {
+            elements.chatScroll.scrollTop = oldTop + (elements.chatScroll.scrollHeight - oldHeight)
+          })
+        } else if (initial || wasNearBottom || state.chat.pending.length) {
+          requestAnimationFrame(function () { scrollChatBottom(false) })
+        }
+      } else {
+        renderChatHeader()
+        updateComposer()
+      }
+    } catch (error) {
+      if (error && error.code === 'UNAUTHORIZED') return
+      if (state.chat.id !== id) return
+      state.chat.error = error
+      state.chat.loading = false
+      if (!state.chat.detail) {
+        state.chat.signature = ''
+        renderChatHeader()
+        renderChat()
+      } else {
+        renderChatHeader()
+        updateConnectionUi()
+      }
+      if (older) showToast(errorMessage(error))
+    } finally {
+      if (state.chat.id === id) {
+        state.chat.detailLoading = false
+        state.chat.olderLoading = false
+      }
+    }
+  }
+
+  async function loadOlderMessages() {
+    var detail = state.chat.detail
+    if (!detail || state.chat.olderLoading || !detail.hasMore || !state.chat.id) return
+    if (detail.nextBefore == null) { showToast('没有更早的消息了。'); return }
+    state.chat.olderLoading = true
+    renderChat()
+    var before = detail.nextBefore
+    await loadChat(state.chat.id, { older: true, before: before })
+  }
+
+  async function sendMessage() {
+    var chat = state.chat
+    if (!state.config || !chat.id || chat.sendBusy) return
+    var text = elements.composerInput.value
+    if (!text.trim()) return
+    var id = chat.id
+    var mode = chat.sendMode === 'steer' ? 'steer' : 'queue'
+    var requestId = randomId()
+    var baselineSeq = -1
+    if (chat.detail && Array.isArray(chat.detail.messages)) {
+      chat.detail.messages.forEach(function (message) { if (typeof message.seq === 'number' && message.seq > baselineSeq) baselineSeq = message.seq })
+    }
+    var pending = { id: 'local-' + requestId, role: 'user', text: text, time: Date.now(), sentAt: Date.now(), pending: true, requestId: requestId, baselineSeq: baselineSeq }
+    chat.sendBusy = true
+    chat.pending.push(pending)
+    chat.awaitingSendSince = Date.now()
+    elements.composerInput.value = ''
+    delete chat.drafts[id]
+    saveStored(STORAGE.drafts, chat.drafts)
+    autosizeInput()
+    renderChat()
+    scrollChatBottom(true)
+    try {
+      await apiFetch('/api/sessions/' + encodeURIComponent(id) + '/messages', {
+        method: 'POST', timeout: 26000,
+        body: { text: text, mode: mode, requestId: requestId, clientTimeZone: timeZoneGuess() },
+      })
+      if (chat.id === id) {
+        chat.sendBusy = false
+        updateComposer()
+        chat.lastFetch = 0
+        refreshSessions({ silent: true })
+        setTimeout(function () {
+          if (state.route.name === 'chat' && state.chat.id === id) loadChat(id, { silent: true })
+        }, 260)
+      }
+    } catch (error) {
+      if (error && error.code === 'UNAUTHORIZED') return
+      if (chat.id === id) {
+        chat.sendBusy = false
+        chat.pending = chat.pending.filter(function (item) { return item.requestId !== requestId })
+        var current = elements.composerInput.value
+        elements.composerInput.value = current ? text + '\n' + current : text
+        chat.drafts[id] = elements.composerInput.value
+        saveStored(STORAGE.drafts, chat.drafts)
+        autosizeInput()
+        renderChat()
+        updateComposer()
+        showToast(errorMessage(error) + ' 内容已放回输入框。')
+      }
+    }
+  }
+
+  async function stopCurrentRun() {
+    var chat = state.chat
+    if (!state.config || !chat.id) return
+    if (!window.confirm('停止 DSH 当前这轮回复吗？\n已经发送的消息不会撤回。')) return
+    elements.stopBtn.disabled = true
+    elements.stopBtn.textContent = '停止中…'
+    try {
+      await apiFetch('/api/sessions/' + encodeURIComponent(chat.id) + '/cancel', { method: 'POST', body: {}, timeout: 12000 })
+      showToast('已请求停止当前回复。')
+      chat.lastFetch = 0
+      setTimeout(function () {
+        if (state.route.name === 'chat' && state.chat.id === chat.id) loadChat(chat.id, { silent: true })
+      }, 400)
+    } catch (error) {
+      if (error && error.code !== 'UNAUTHORIZED') showToast(errorMessage(error))
+    } finally {
+      elements.stopBtn.disabled = false
+      elements.stopBtn.textContent = '停止'
+    }
+  }
+
+  function autosizeInput() {
+    var input = elements.composerInput
+    if (!input) return
+    input.style.height = 'auto'
+    var next = Math.min(132, input.scrollHeight || 44)
+    input.style.height = Math.max(43, next) + 'px'
+    input.style.overflowY = next >= 132 ? 'auto' : 'hidden'
+  }
+
+  async function copyText(text) {
+    try {
+      if (window.DSHPocket && typeof window.DSHPocket.copyText === 'function') {
+        var nativeResult = window.DSHPocket.copyText(String(text))
+        if (nativeResult && typeof nativeResult.then === 'function') nativeResult = await nativeResult
+        if (nativeResult !== false) return true
+      }
+    } catch (error) {}
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(String(text))
+        return true
+      }
+    } catch (error) {}
+    try {
+      var area = document.createElement('textarea')
+      area.value = String(text)
+      area.setAttribute('readonly', '')
+      area.style.position = 'fixed'
+      area.style.left = '-9999px'
+      area.style.top = '0'
+      document.body.appendChild(area)
+      area.select()
+      var ok = document.execCommand('copy')
+      area.remove()
+      return ok
+    } catch (error) { return false }
+  }
+
+  /* ---------------- routing, boot, events ---------------- */
+
+  function routeFromLocation() {
+    var hash = window.location.hash || ''
+    if (hash.indexOf('#/session/') === 0) {
+      if (!state.config) { showConnect({}); return }
+      var id = ''
+      try { id = decodeURIComponent(hash.slice('#/session/'.length)) } catch (error) { id = '' }
+      if (!id) { openList({}); return }
+      if (state.route.name === 'chat' && state.chat.id === id) return
+      state.chat.fromList = true
+      openChat(id, { fromHistory: true })
+    } else {
+      if (!state.config) return
+      if (state.route.name !== 'list') openList({})
+    }
+  }
+
+  function tick() {
+    if (document.visibilityState && document.visibilityState !== 'visible') return
+    if (!state.config) return
+    var now = Date.now()
+    if (state.route.name === 'list') {
+      if (!state.sessionsFetchPromise) {
+        var listIdle = state.sse.connected ? 14000 : 6000
+        if (now - (state.sessionsAt || 0) > listIdle) refreshSessions({ silent: true })
+      }
+    } else if (state.route.name === 'chat' && state.chat.id && !state.chat.detailLoading) {
+      var pendingChanged = prunePending()
+      if (pendingChanged) {
+        var near = chatIsNearBottom()
+        renderChat()
+        if (near) scrollChatBottom(false)
+      }
+      var running = Boolean(state.chat.detail && state.chat.detail.state && state.chat.detail.state.running)
+      var hasPending = state.chat.pending.length > 0
+      var idle = (running || hasPending) ? (state.sse.connected ? 3500 : 1800) : (state.sse.connected ? 15000 : 7000)
+      if (now - (state.chat.lastFetch || 0) > idle) loadChat(state.chat.id, { silent: true })
+    }
+  }
+
+  function handleBack() {
+    if (state.ui.sheet) { closeSheet(); return true }
+    if (state.route.name === 'chat') { chatBack(); return true }
+    return false
+  }
+
+  function bindEvents() {
+    elements.connectForm.addEventListener('submit', onConnectSubmit)
+    elements.pairCodeInput.addEventListener('input', function () {
+      var formatted = formatCode(elements.pairCodeInput.value)
+      if (elements.pairCodeInput.value !== formatted) elements.pairCodeInput.value = formatted
+    })
+    elements.importLinkBtn.addEventListener('click', importFromClipboard)
+    elements.settingsBtn.addEventListener('click', function () { openSheet('settings') })
+    elements.settingsCloseBtn.addEventListener('click', function () { closeSheet() })
+    elements.newSessionBtn.addEventListener('click', function () { openSheet('new') })
+    elements.newSheetCloseBtn.addEventListener('click', function () { closeSheet() })
+    elements.newCancelBtn.addEventListener('click', function () { closeSheet() })
+    elements.sheetBackdrop.addEventListener('click', function () { closeSheet() })
+    elements.newProjectList.addEventListener('click', function (event) {
+      var option = event.target.closest('[data-cwd]')
+      if (!option || state.ui.newBusy) return
+      state.ui.newCwd = option.dataset.cwd || ''
+      renderProjects()
+    })
+    elements.newCreateBtn.addEventListener('click', createNewSession)
+    elements.disconnectBtn.addEventListener('click', disconnectPhone)
+    elements.refreshListBtn.addEventListener('click', manualRefreshList)
+    elements.listBannerBtn.addEventListener('click', function () {
+      if (!state.config) return
+      refreshSessions({ silent: true })
+      showToast('正在重新连接电脑…')
+    })
+    elements.chatBannerBtn.addEventListener('click', function () {
+      if (state.config && state.chat.id) loadChat(state.chat.id, { silent: true })
+    })
+    elements.searchInput.addEventListener('input', function () {
+      state.query = elements.searchInput.value
+      renderList()
+    })
+    elements.clearSearchBtn.addEventListener('click', function () {
+      state.query = ''
+      elements.searchInput.value = ''
+      renderList()
+      elements.searchInput.focus()
+    })
+    elements.filterRow.addEventListener('click', function (event) {
+      var chip = event.target.closest('.filter-chip')
+      if (!chip) return
+      state.filter = chip.dataset.filter === 'running' ? 'running' : 'all'
+      renderList()
+    })
+    elements.sessionList.addEventListener('click', function (event) {
+      var card = event.target.closest('[data-session-id]')
+      if (card) {
+        if (window.history && window.history.pushState) window.history.pushState({ dshpocket: true }, '', '#/session/' + encodeURIComponent(card.dataset.sessionId))
+        state.chat.fromList = true
+        openChat(card.dataset.sessionId, { fromHistory: true })
+        return
+      }
+      var action = event.target.closest('[data-list-action]')
+      if (!action) return
+      if (action.dataset.listAction === 'retry') refreshSessions({ silent: true })
+      else if (action.dataset.listAction === 'new') openSheet('new')
+      else if (action.dataset.listAction === 'clear') {
+        state.filter = 'all'
+        state.query = ''
+        elements.searchInput.value = ''
+        renderList()
+      }
+    })
+    elements.chatBackBtn.addEventListener('click', chatBack)
+    elements.chatRefreshBtn.addEventListener('click', function () {
+      if (!state.chat.id) return
+      elements.chatRefreshBtn.classList.add('is-spinning')
+      loadChat(state.chat.id, { silent: true }).finally(function () { elements.chatRefreshBtn.classList.remove('is-spinning') })
+    })
+    elements.stopBtn.addEventListener('click', stopCurrentRun)
+    elements.modeToggle.addEventListener('click', function () {
+      state.chat.sendMode = state.chat.sendMode === 'steer' ? 'queue' : 'steer'
+      updateComposer()
+    })
+    elements.composerInput.addEventListener('input', function () {
+      if (state.chat.id) {
+        state.chat.drafts[state.chat.id] = elements.composerInput.value
+        saveStored(STORAGE.drafts, state.chat.drafts)
+      }
+      autosizeInput()
+      updateComposer()
+    })
+    elements.composerInput.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+        var finePointer = !window.matchMedia || window.matchMedia('(pointer: fine)').matches
+        if (finePointer) {
+          event.preventDefault()
+          if (!elements.sendBtn.disabled) sendMessage()
+        }
+      }
+    })
+    elements.sendBtn.addEventListener('click', sendMessage)
+    elements.chatInner.addEventListener('click', function (event) {
+      var copyButton = event.target.closest('[data-copy-code]')
+      if (copyButton) {
+        var block = copyButton.closest('.code-block')
+        var code = block ? block.querySelector('pre code') : null
+        if (code) {
+          copyText(code.textContent || '').then(function (ok) { showToast(ok ? '代码已复制' : '复制失败，请长按代码手动复制') })
+        }
+        return
+      }
+      var action = event.target.closest('[data-chat-action]')
+      if (!action) return
+      if (action.dataset.chatAction === 'older') loadOlderMessages()
+      else if (action.dataset.chatAction === 'retry' && state.chat.id) loadChat(state.chat.id, { initial: true })
+    })
+    window.addEventListener('popstate', routeFromLocation)
+    window.addEventListener('hashchange', routeFromLocation)
+    window.addEventListener('focus', function () {
+      if (!state.config) return
+      if (state.route.name === 'list') refreshSessions({ silent: true })
+      else if (state.route.name === 'chat' && state.chat.id) loadChat(state.chat.id, { silent: true })
+    })
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState !== 'visible' || !state.config) return
+      if (!state.sse.connected) startEvents()
+      if (state.route.name === 'list') refreshSessions({ silent: true })
+      else if (state.route.name === 'chat' && state.chat.id) loadChat(state.chat.id, { silent: true })
+    })
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && state.ui.sheet) closeSheet()
+    })
+  }
+
+  async function boot() {
+    setupElements()
+    bindEvents()
+    window.__dshPocketDeliverPairLink = handlePairLink
+    window.__dshPocketHandleBack = handleBack
+    tickHandle = setInterval(tick, 1000)
+
+    var hash = window.location.hash || ''
+    var webPairCode = ''
+    if ((window.location.protocol === 'http:' || window.location.protocol === 'https:') && hash.indexOf('#pair=') === 0) {
+      try { webPairCode = normalizeCode(decodeURIComponent(hash.slice(6))) } catch (error) { webPairCode = '' }
+      if (window.history && window.history.replaceState) window.history.replaceState(null, '', window.location.pathname + window.location.search)
+      hash = ''
+    }
+
+    if (webPairCode) {
+      var origin = normalizeBaseUrl(window.location.origin)
+      showConnect({ baseUrl: origin, code: formatCode(webPairCode) })
+      await attemptPair(origin, webPairCode)
+      return
+    }
+
+    if (state.config) {
+      startEvents()
+      if (hash.indexOf('#/session/') === 0) {
+        var id = ''
+        try { id = decodeURIComponent(hash.slice('#/session/'.length)) } catch (error) { id = '' }
+        if (id) {
+          state.chat.fromList = false
+          openChat(id, { replaceHistory: true })
+        } else {
+          if (window.history && window.history.replaceState) window.history.replaceState(null, '', '#/sessions')
+          openList({})
+        }
+      } else {
+        if (window.history && window.history.replaceState) window.history.replaceState(null, '', '#/sessions')
+        openList({})
+      }
+    } else {
+      if (window.history && window.history.replaceState) window.history.replaceState(null, '', window.location.pathname + window.location.search)
+      showConnect({})
+    }
+  }
+
+  boot().catch(function (error) {
+    if (elements.boot) {
+      elements.boot.querySelector('#bootText').textContent = '启动时出了点问题：' + errorMessage(error)
+    }
+  })
+})()

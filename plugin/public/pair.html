@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>DSH Pocket · 配对中心</title>
+  <link rel="icon" href="/pair/assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/pair/assets/pair.css">
+</head>
+<body>
+  <div class="page-glow glow-one" aria-hidden="true"></div>
+  <div class="page-glow glow-two" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <a class="brand" href="/pair" aria-label="DSH Pocket 配对中心">
+      <img src="/pair/assets/icon.svg" alt="" width="42" height="42">
+      <span class="brand-type"><strong>DSH</strong><span>Pocket</span></span>
+    </a>
+    <div class="topbar-right">
+      <span class="eyebrow">LOCAL PAIRING STUDIO</span>
+      <span id="bridgeBadge" class="status-pill"><i></i><span>桥接在线</span></span>
+    </div>
+  </header>
+
+  <main>
+    <section class="intro">
+      <p class="kicker">本机桥接 · 私人连接</p>
+      <h1>把 DSH 放进口袋。</h1>
+      <p class="lede">在手机上看会话、读进度、继续发消息。连接只经过你自己的 Wi-Fi，不经过云端中转。</p>
+    </section>
+
+    <div class="console-grid">
+      <section class="panel connect-panel" aria-labelledby="connect-title">
+        <div class="panel-head">
+          <div class="panel-index">01</div>
+          <div>
+            <h2 id="connect-title">用手机连接</h2>
+            <p>扫码或手动输入，一步配对。</p>
+          </div>
+        </div>
+
+        <div id="noLanNotice" class="notice notice-warn" hidden>
+          <strong>还没有检测到局域网地址</strong>
+          <span>请先让这台电脑连接 Wi-Fi 或插入网线，再刷新本页。</span>
+        </div>
+
+        <div class="field-row">
+          <label for="urlSelect">电脑的网络地址</label>
+          <span id="urlHint" class="field-hint">手机需要和电脑在同一网络</span>
+        </div>
+        <div class="select-shell">
+          <select id="urlSelect" aria-label="电脑的网络地址"></select>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+        </div>
+
+        <div class="connect-stage">
+          <div class="qr-column">
+            <div class="mode-tabs" role="tablist" aria-label="配对方式">
+              <button type="button" role="tab" class="mode-tab is-active" data-mode="app" aria-selected="true">App 扫码</button>
+              <button type="button" role="tab" class="mode-tab" data-mode="web" aria-selected="false">浏览器直接用</button>
+            </div>
+            <div id="qrFrame" class="qr-frame">
+              <div id="qrBox" class="qr-box" aria-label="配对二维码"></div>
+              <div id="qrExpired" class="qr-covered" hidden>
+                <span class="spinner"></span>
+                <span>正在更新二维码…</span>
+              </div>
+            </div>
+            <p id="qrCaption" class="qr-caption">用手机相机扫描，打开 App 并完成配对</p>
+          </div>
+
+          <div class="code-column">
+            <p class="overline">手动配对码</p>
+            <div class="pair-code-wrap">
+              <div id="pairCode" class="pair-code" aria-live="polite">••••-••••</div>
+              <button type="button" id="refreshCode" class="icon-button" title="换一个配对码" aria-label="换一个配对码">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.34 5.66M20 4v7h-7"/></svg>
+              </button>
+            </div>
+            <div class="expiry-row">
+              <span class="live-dot"></span>
+              <span id="countdown">有效期 10:00</span>
+            </div>
+            <div class="divider"></div>
+            <ol class="howto">
+              <li><span>1</span><p>让手机和电脑连接同一个 Wi-Fi。</p></li>
+              <li><span>2</span><p id="howtoStepTwo">用手机相机扫描二维码，或打开 DSH Pocket App 手动填入右侧地址和配对码。</p></li>
+              <li><span>3</span><p>配对成功后，手机会记住这台电脑。下次打开即可直接继续对话。</p></li>
+            </ol>
+          </div>
+        </div>
+
+        <div class="link-box">
+          <div class="link-box-head">
+            <span id="linkLabel">本机配对链接</span>
+            <button type="button" id="copyLink" class="text-button">复制链接</button>
+          </div>
+          <code id="pairLink">等待生成…</code>
+        </div>
+      </section>
+
+      <section class="panel devices-panel" aria-labelledby="devices-title">
+        <div class="panel-head">
+          <div class="panel-index">02</div>
+          <div>
+            <h2 id="devices-title">已配对的设备</h2>
+            <p>每一台设备都有自己的访问令牌。</p>
+          </div>
+        </div>
+        <div id="deviceList" class="device-list" aria-live="polite">
+          <div class="empty-devices">
+            <div class="empty-orbit" aria-hidden="true"><span></span></div>
+            <strong>还没有设备</strong>
+            <p>用手机完成左侧的配对后，它会出现在这里。</p>
+          </div>
+        </div>
+
+        <div class="bridge-facts">
+          <div class="fact">
+            <span>本机桥接</span>
+            <strong id="serverName">—</strong>
+          </div>
+          <div class="fact">
+            <span>DSH 版本</span>
+            <strong id="dshVersion">—</strong>
+          </div>
+          <div class="fact fact-wide">
+            <span>数据目录</span>
+            <code id="stateDir">—</code>
+          </div>
+        </div>
+
+        <div class="safety-note">
+          <div class="safety-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 2.8 8.6 7 10 4.2-1.4 7-5.5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg>
+          </div>
+          <div>
+            <strong>只为你的局域网而生</strong>
+            <p>配对码 10 分钟内有效、仅可使用一次；不暴露终端、文件或账号凭据。请勿在公共 Wi-Fi 使用或把端口映射到公网。</p>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <footer class="footer">
+      <span>DSH POCKET BRIDGE <b>v<span id="bridgeVersion">1.0.0</span></b></span>
+      <span class="footer-sep"></span>
+      <span>连接留在你的网络里</span>
+    </footer>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="/pair/assets/qrcode.js"></script>
+  <script src="/pair/assets/admin.js"></script>
+</body>
+</html>

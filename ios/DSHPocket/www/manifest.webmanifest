@@ -1,0 +1,20 @@
+{
+  "name": "DSH Pocket",
+  "short_name": "DSH Pocket",
+  "description": "在你的手机上查看 DSH 会话并发送消息。",
+  "lang": "zh-CN",
+  "start_url": "/m/",
+  "scope": "/m/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f4f1e9",
+  "theme_color": "#f4f1e9",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

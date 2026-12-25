@@ -1,0 +1,17 @@
+* text=auto
+*.sh text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.swift text eol=lf
+*.js text eol=lf
+*.mjs text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.md text eol=lf
+*.plist text eol=lf
+*.png binary
+*.jpg binary
+*.apk binary
+*.ipa binary
+*.zip binary
+*.jks binary

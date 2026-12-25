@@ -1,0 +1,338 @@
+package cn.dsh.pocket;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Toast;
+
+import org.json.JSONObject;
+
+import java.util.Locale;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * A small, dependency-free native shell around the bundled DSH Pocket web UI.
+ *
+ * The web layer owns pairing, session state, the live event stream and all UI.
+ * This activity contributes the Android window, the {@code dshpocket://pair}
+ * deep link, hardware back handling and two clipboard helpers. It deliberately
+ * never loads arbitrary remote pages in the WebView; links open in the system
+ * browser instead.
+ */
+public class MainActivity extends Activity {
+    private static final String START_URL = "file:///android_asset/www/index.html";
+    private static final String ASSET_PREFIX = "file:///android_asset/www/";
+    private static final int CREAM = Color.rgb(244, 241, 233);
+    private static final String BRIDGE_NAME = "DSHPocket";
+
+    private WebView webView;
+    private boolean pageReady = false;
+    private String pendingLink = null;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        configureWindow();
+
+        WebView target = new WebView(this);
+        target.setBackgroundColor(CREAM);
+        target.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        configureWebView(target);
+        webView = target;
+        setContentView(target);
+
+        pendingLink = linkFromIntent(getIntent());
+        target.loadUrl(START_URL);
+    }
+
+    private void configureWindow() {
+        Window window = getWindow();
+        window.setStatusBarColor(CREAM);
+        window.setNavigationBarColor(CREAM);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.setStatusBarContrastEnforced(false);
+            window.setNavigationBarContrastEnforced(false);
+        }
+        int flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        window.getDecorView().setSystemUiVisibility(flags);
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    @SuppressWarnings("deprecation")
+    private void configureWebView(WebView target) {
+        WebSettings settings = target.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setLoadWithOverviewMode(true);
+        settings.setUseWideViewPort(true);
+        settings.setSupportZoom(false);
+        settings.setBuiltInZoomControls(false);
+        settings.setDisplayZoomControls(false);
+        settings.setMediaPlaybackRequiresUserGesture(true);
+        settings.setSupportMultipleWindows(false);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        settings.setTextZoom(100);
+        // The bundled asset page calls only the user's explicit http:// LAN bridge.
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        settings.setAllowFileAccess(true);
+        settings.setAllowContentAccess(false);
+        settings.setAllowFileAccessFromFileURLs(true);
+        settings.setAllowUniversalAccessFromFileURLs(true);
+        settings.setUserAgentString(settings.getUserAgentString() + " DSHPocketAndroid/1.0.0");
+
+        target.addJavascriptInterface(new Bridge(), BRIDGE_NAME);
+        target.setWebViewClient(new AppWebViewClient());
+        target.setWebChromeClient(new WebChromeClient());
+    }
+
+    private String linkFromIntent(Intent intent) {
+        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())) return null;
+        Uri data = intent.getData();
+        if (data == null || !"dshpocket".equalsIgnoreCase(data.getScheme())) return null;
+        return data.toString();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        String link = linkFromIntent(intent);
+        if (link != null) handleDeepLink(link);
+    }
+
+    private void handleDeepLink(String link) {
+        if (link == null || link.trim().isEmpty()) return;
+        WebView target = webView;
+        if (target == null || !pageReady) {
+            pendingLink = link;
+            return;
+        }
+        pendingLink = null;
+        String script = "(function(){try{if(typeof window.__dshPocketDeliverPairLink==='function')"
+                + "{window.__dshPocketDeliverPairLink(" + JSONObject.quote(link) + ");return true;}}"
+                + "catch(e){}return false;})()";
+        target.evaluateJavascript(script, null);
+    }
+
+    private void openExternal(Uri uri) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, uri);
+            intent.addCategory(Intent.CATEGORY_BROWSABLE);
+            startActivity(intent);
+        } catch (ActivityNotFoundException | SecurityException error) {
+            Toast.makeText(this, "没有可打开这个链接的应用", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private boolean handleNavigation(Uri uri) {
+        if (uri == null) return true;
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+        if ("file".equals(scheme)) {
+            // Only bundled assets are allowed inside this WebView.
+            return !uri.toString().startsWith(ASSET_PREFIX);
+        }
+        if ("dshpocket".equals(scheme)) {
+            handleDeepLink(uri.toString());
+            return true;
+        }
+        if ("http".equals(scheme) || "https".equals(scheme) || "mailto".equals(scheme) || "tel".equals(scheme)) {
+            openExternal(uri);
+            return true;
+        }
+        return true;
+    }
+
+    private final class AppWebViewClient extends WebViewClient {
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            if (view != webView) return true;
+            return handleNavigation(request.getUrl());
+        }
+
+        @SuppressWarnings("deprecation")
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, String url) {
+            if (view != webView) return true;
+            return handleNavigation(Uri.parse(url));
+        }
+
+        @Override
+        public void onPageStarted(WebView view, String url, Bitmap favicon) {
+            super.onPageStarted(view, url, favicon);
+            if (view != webView) return;
+            if (url == null || !url.startsWith(ASSET_PREFIX)) {
+                pageReady = false;
+                view.stopLoading();
+                return;
+            }
+            pageReady = false;
+        }
+
+        @Override
+        public void onPageFinished(WebView view, String url) {
+            super.onPageFinished(view, url);
+            if (view != webView || url == null || !url.startsWith(ASSET_PREFIX)) return;
+            pageReady = true;
+            if (pendingLink != null) {
+                String link = pendingLink;
+                pendingLink = null;
+                handleDeepLink(link);
+            }
+        }
+
+        @Override
+        public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+            super.onReceivedError(view, request, error);
+            if (view == webView && request.isForMainFrame()) {
+                pageReady = false;
+            }
+        }
+
+        @Override
+        public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+            if (view != webView) return true;
+            webView = null;
+            // A fresh process restores local pairing from WebView storage.
+            finish();
+            startActivity(getIntent());
+            return true;
+        }
+    }
+
+    private final class Bridge {
+        @JavascriptInterface
+        public String getDeviceName() {
+            String manufacturer = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.trim();
+            String model = Build.MODEL == null ? "Android 手机" : Build.MODEL.trim();
+            if (manufacturer.length() > 0) manufacturer = Character.toUpperCase(manufacturer.charAt(0)) + manufacturer.substring(1);
+            String name;
+            if (model.length() == 0) name = manufacturer.length() > 0 ? manufacturer : "Android 手机";
+            else if (manufacturer.length() > 0 && !model.toLowerCase(Locale.ROOT).startsWith(manufacturer.toLowerCase(Locale.ROOT))) {
+                name = manufacturer + " " + model;
+            } else {
+                name = model;
+            }
+            name = name.replaceAll("[\\p{Cntrl}]", " ").trim();
+            if (name.length() > 40) name = name.substring(0, 40).trim();
+            return name.length() == 0 ? "Android 手机" : name;
+        }
+
+        @JavascriptInterface
+        public String readClipboardText() {
+            final AtomicReference<String> result = new AtomicReference<>("");
+            final CountDownLatch latch = new CountDownLatch(1);
+            runOnUiThread(() -> {
+                try {
+                    ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (clipboard != null && clipboard.hasPrimaryClip()) {
+                        ClipData clip = clipboard.getPrimaryClip();
+                        if (clip != null && clip.getItemCount() > 0) {
+                            CharSequence text = clip.getItemAt(0).coerceToText(MainActivity.this);
+                            if (text != null) result.set(text.toString());
+                        }
+                    }
+                } catch (Throwable ignored) {
+                    result.set("");
+                } finally {
+                    latch.countDown();
+                }
+            });
+            try {
+                latch.await(1800, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+            }
+            return result.get();
+        }
+
+        @JavascriptInterface
+        public boolean copyText(String text) {
+            final AtomicBoolean ok = new AtomicBoolean(false);
+            final CountDownLatch latch = new CountDownLatch(1);
+            final String value = text == null ? "" : text;
+            runOnUiThread(() -> {
+                try {
+                    ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (clipboard != null) {
+                        clipboard.setPrimaryClip(ClipData.newPlainText("DSH Pocket", value));
+                        ok.set(true);
+                    }
+                } catch (Throwable ignored) {
+                    ok.set(false);
+                } finally {
+                    latch.countDown();
+                }
+            });
+            try {
+                latch.await(1500, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+            }
+            return ok.get();
+        }
+    }
+
+    private void superOnBackPressed() {
+        super.onBackPressed();
+    }
+
+    @SuppressWarnings("deprecation")
+    @Override
+    public void onBackPressed() {
+        final WebView target = webView;
+        if (target == null) {
+            super.onBackPressed();
+            return;
+        }
+        String script = "(function(){try{return !!(window.__dshPocketHandleBack"
+                + "&&window.__dshPocketHandleBack());}catch(e){return false;}})()";
+        target.evaluateJavascript(script, value -> {
+            if ("true".equals(value)) return;
+            if (target.canGoBack()) {
+                target.goBack();
+            } else {
+                superOnBackPressed();
+            }
+        });
+    }
+
+    @Override
+    protected void onDestroy() {
+        WebView target = webView;
+        webView = null;
+        if (target != null) {
+            try {
+                ViewGroup parent = (ViewGroup) target.getParent();
+                if (parent != null) parent.removeView(target);
+                target.removeJavascriptInterface(BRIDGE_NAME);
+                target.stopLoading();
+                target.destroy();
+            } catch (Throwable ignored) {}
+        }
+        super.onDestroy();
+    }
+}

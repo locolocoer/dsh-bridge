@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "DSH Pocket bridge",
+    "description": "A paired private-LAN bridge that lets the DSH Pocket phone app browse sessions and send messages to this local DSH.",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+  <meta name="theme-color" content="#f4f1e9">
+  <meta name="color-scheme" content="light">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="format-detection" content="telephone=no">
+  <title>DSH Pocket</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app" data-view="boot">
+    <!-- First-run pairing -->
+    <section id="connectView" class="view connect-view" hidden>
+      <div class="connect-wrap">
+        <header class="connect-top">
+          <div class="mini-brand">
+            <img src="icon.svg" alt="" width="34" height="34">
+            <span>DSH <em>Pocket</em></span>
+          </div>
+          <span class="local-tag">LOCAL · PRIVATE</span>
+        </header>
+
+        <div class="connect-art" aria-hidden="true">
+          <img src="icon.svg" alt="" width="76" height="76">
+          <i></i>
+        </div>
+        <p class="connect-kicker">YOUR DSH, IN YOUR POCKET</p>
+        <h1 class="connect-title">把 DSH<br>带在身边。</h1>
+        <p class="connect-lede">在手机上看会话、读进度，随手发一条消息继续推进。连接只经过你自己的 Wi-Fi，不经过云端中转。</p>
+
+        <form id="connectForm" class="connect-card" novalidate autocomplete="off">
+          <div class="field">
+            <label for="serverUrlInput">电脑地址</label>
+            <div class="input-shell">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="12" rx="2.2"/><path d="M8.5 20h7M12 16.5V20"/></svg>
+              <input id="serverUrlInput" name="server" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="http://192.168.1.8:47821" aria-describedby="connectError">
+            </div>
+          </div>
+          <div class="field">
+            <label for="pairCodeInput">一次性配对码 <span class="field-hint-inline">· 在电脑的配对中心查看</span></label>
+            <div class="input-shell is-code">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 11V7.5a3.5 3.5 0 0 1 7 0V11"/><rect x="5" y="11" width="14" height="9.2" rx="2.6"/><path d="M12 14.6v2"/></svg>
+              <input id="pairCodeInput" name="code" type="text" inputmode="text" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="12" placeholder="ABCD-EFGH" aria-describedby="connectError">
+            </div>
+          </div>
+          <div id="connectError" class="form-error" role="alert" hidden></div>
+          <button id="connectSubmit" class="primary-btn" type="submit">
+            <span id="connectSubmitText">连接我的 DSH</span>
+            <span class="btn-orb" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></svg></span>
+          </button>
+        </form>
+
+        <button id="importLinkBtn" class="import-btn" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13.8a4 4 0 0 0 5.66 0l2.6-2.6a4 4 0 0 0-5.66-5.66l-1.2 1.2M14 10.2a4 4 0 0 0-5.66 0l-2.6 2.6a4 4 0 0 0 5.66 5.66l1.2-1.2"/></svg>
+          粘贴配对链接，自动填写
+        </button>
+
+        <div class="connect-help">
+          <div class="help-num">01</div>
+          <div>
+            <strong>先在电脑上打开配对中心</strong>
+            <p>在这台电脑的浏览器访问 <code>http://127.0.0.1:47821/pair</code>，扫描页面上的二维码，或把地址和配对码填到上面。</p>
+          </div>
+        </div>
+        <p class="connect-privacy">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2 5.5 6v5.2c0 4.3 2.6 8.2 6.5 9.6 3.9-1.4 6.5-5.3 6.5-9.6V6L12 3.2Z"/><path d="m9.2 12 1.9 1.9 3.8-3.8"/></svg>
+          配对凭证只留在这台手机上，可随时在电脑配对中心撤销
+        </p>
+      </div>
+    </section>
+
+    <!-- Session list -->
+    <section id="listView" class="view list-view" hidden>
+      <header class="list-top">
+        <div class="list-brand-row">
+          <div class="list-brand">
+            <img src="icon.svg" alt="" width="29" height="29">
+            <span>DSH <em>Pocket</em></span>
+          </div>
+          <div class="list-top-actions">
+            <span id="serverChip" class="server-chip" title="与电脑的连接状态"><i></i><span id="serverChipText">连接中</span></span>
+            <button id="settingsBtn" class="round-icon" type="button" aria-label="连接与设置" title="连接与设置">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.1"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V21h-4v-.09A1.7 1.7 0 0 0 8.95 19.4a1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3v-4h.09A1.7 1.7 0 0 0 4.6 8.95a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1.03-1.56V3h4v.09A1.7 1.7 0 0 0 15.05 4.6a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.4 9c.24.61.83 1.03 1.5 1.06h.1v4h-.09A1.7 1.7 0 0 0 19.4 15Z"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="list-hero">
+          <div>
+            <p id="listKicker" class="list-kicker">正在连接你的电脑…</p>
+            <h1 class="list-title">会话</h1>
+          </div>
+          <button id="newSessionBtn" class="new-chat-btn" type="button" aria-label="新建会话">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            <span>新对话</span>
+          </button>
+        </div>
+        <div class="list-overview">
+          <span id="runSummary" class="run-summary"><i></i><span>读取会话中…</span></span>
+          <button id="refreshListBtn" class="round-icon" type="button" aria-label="刷新会话" title="刷新会话">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.34 5.66M20 4v7h-7"/></svg>
+          </button>
+        </div>
+
+        <div class="search-shell">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+          <input id="searchInput" type="search" placeholder="搜索标题或项目…" aria-label="搜索会话" autocomplete="off" autocorrect="off" spellcheck="false">
+          <button id="clearSearchBtn" class="clear-search" type="button" aria-label="清除搜索" hidden>×</button>
+        </div>
+        <div id="filterRow" class="filter-row" role="tablist" aria-label="筛选会话">
+          <button type="button" class="filter-chip is-active" data-filter="all" role="tab" aria-selected="true">全部 <b id="countAll">0</b></button>
+          <button type="button" class="filter-chip" data-filter="running" role="tab" aria-selected="false">运行中 <b id="countRunning">0</b></button>
+        </div>
+      </header>
+
+      <div id="listBanner" class="list-banner" role="status" hidden>
+        <span id="listBannerText">与电脑的连接中断，正在重试…</span>
+        <button id="listBannerBtn" type="button">重试</button>
+      </div>
+      <div id="listScroll" class="list-scroll">
+        <div id="sessionList" class="session-list" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <!-- Conversation -->
+    <section id="chatView" class="view chat-view" hidden>
+      <header class="chat-bar">
+        <button id="chatBackBtn" class="round-icon" type="button" aria-label="返回会话列表">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7"/></svg>
+        </button>
+        <div class="chat-title-wrap">
+          <h2 id="chatTitle" class="chat-title">加载中…</h2>
+          <p id="chatSub" class="chat-sub"><i></i><span id="chatSubText">正在读取对话</span></p>
+        </div>
+        <button id="stopBtn" class="stop-btn" type="button" hidden>停止</button>
+        <button id="chatRefreshBtn" class="round-icon" type="button" aria-label="刷新对话" title="刷新对话">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.34 5.66M20 4v7h-7"/></svg>
+        </button>
+      </header>
+      <div id="chatBanner" class="chat-banner" role="status" hidden>
+        <span id="chatBannerText">连接中断，正在重试…</span>
+        <button id="chatBannerBtn" type="button">重试</button>
+      </div>
+      <div id="chatScroll" class="chat-scroll">
+        <div id="chatInner" class="chat-inner" aria-live="polite"></div>
+      </div>
+      <div class="composer-shell">
+        <div class="composer-inner">
+          <div id="composerModeRow" class="composer-mode-row" hidden>
+            <button id="modeToggle" class="mode-toggle" type="button" aria-label="切换发送方式" title="切换发送方式">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h10M4 17h7"/><path d="m16 15 3 3 3-3"/></svg>
+              <span id="modeToggleText">排队发送</span>
+            </button>
+            <span id="queueHint" class="queue-hint"></span>
+          </div>
+          <div class="composer-box">
+            <textarea id="composerInput" rows="1" placeholder="发消息给 DSH…" aria-label="消息内容" enterkeyhint="enter" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
+            <button id="sendBtn" class="send-btn" type="button" aria-label="发送消息" title="发送消息" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+            </button>
+          </div>
+          <p class="composer-foot">消息会直接发送到电脑上的 DSH，并由它继续处理</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bottom sheet backdrop -->
+    <div id="sheetBackdrop" class="sheet-backdrop" hidden></div>
+
+    <!-- New session sheet -->
+    <section id="newSheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="newSheetTitle" hidden>
+      <div class="sheet-grabber"></div>
+      <div class="sheet-head">
+        <div>
+          <h2 id="newSheetTitle">开始新对话</h2>
+          <p>选一个项目作为 DSH 的工作目录。</p>
+        </div>
+        <button id="newSheetCloseBtn" class="sheet-close" type="button" aria-label="关闭">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <span class="new-label">在哪个项目里工作？</span>
+      <div id="newProjectList" class="project-list" role="radiogroup" aria-label="工作目录"></div>
+      <p id="newProjectNote" class="sheet-note">会话会在 DSH 的默认工作目录中创建。</p>
+      <div class="sheet-actions">
+        <button id="newCancelBtn" class="sheet-btn ghost" type="button">取消</button>
+        <button id="newCreateBtn" class="sheet-btn primary" type="button">创建并开始</button>
+      </div>
+    </section>
+
+    <!-- Settings sheet -->
+    <section id="settingsSheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="settingsSheetTitle" hidden>
+      <div class="sheet-grabber"></div>
+      <div class="sheet-head">
+        <div>
+          <h2 id="settingsSheetTitle">连接与设置</h2>
+          <p>关于这台手机和它连接的 DSH。</p>
+        </div>
+        <button id="settingsCloseBtn" class="sheet-close" type="button" aria-label="关闭">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="settings-server">
+        <img src="icon.svg" alt="" width="43" height="43">
+        <div class="settings-server-copy">
+          <strong id="settingsServerName">我的电脑</strong>
+          <span id="settingsDeviceName">此手机</span>
+        </div>
+        <span id="settingsOnline" class="settings-online"><i></i><span>在线</span></span>
+      </div>
+      <div class="settings-list">
+        <div class="settings-line"><span>电脑地址</span><code id="settingsUrl">—</code></div>
+        <div class="settings-line"><span>桥接版本</span><strong id="settingsBridgeVersion">—</strong></div>
+        <div class="settings-line"><span>DSH 版本</span><strong id="settingsDshVersion">—</strong></div>
+        <div class="settings-line"><span>已配对设备</span><strong id="settingsDeviceId">—</strong></div>
+      </div>
+      <button id="disconnectBtn" class="disconnect-btn" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H5v16h4M14 8l4 4-4 4M18 12H9"/></svg>
+        在这台手机上断开连接
+      </button>
+      <p class="sheet-note">这只会清除手机里的配对凭证。要彻底撤销这部手机的访问权限，请在电脑的配对中心移除它。</p>
+    </section>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <!-- Boot cover -->
+    <div id="boot" class="boot">
+      <img src="icon.svg" alt="" width="76" height="76">
+      <strong>DSH Pocket</strong>
+      <span id="bootText">正在打开你的口袋…</span>
+    </div>
+  </div>
+
+  <script src="markdown.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

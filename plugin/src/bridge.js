@@ -1,0 +1,1024 @@
+import fs from 'node:fs'
+import http from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { DeviceStore } from './state.js'
+import {
+  activityFrom,
+  normalizeRecords,
+  summaryView,
+} from './normalize.js'
+import {
+  API_VERSION,
+  APP_ID,
+  clampString,
+  errorCode,
+  errorText,
+  formatPairCode,
+  generatePairCode,
+  isPlainObject,
+  newId,
+  normalizePairCode,
+  randomToken,
+  readJsonBody,
+  safeEqual,
+} from './util.js'
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.svg': 'image/svg+xml; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.txt': 'text/plain; charset=utf-8',
+}
+
+const DEFAULT_CONFIG = {
+  host: '0.0.0.0',
+  port: 47821,
+  portRetries: 12,
+  serverName: '',
+  pairTtlMs: 10 * 60 * 1000,
+  readTimeoutMs: 30_000,
+  writeTimeoutMs: 20_000,
+  stateDir: '',
+}
+
+const LOOPBACK_NAMES = new Set(['127.0.0.1', 'localhost', '::1'])
+const MAX_MESSAGE_CHARS = 100_000
+
+function nowIso() {
+  return new Date().toISOString()
+}
+
+function parsePositiveInt(value, fallback, min, max) {
+  const parsed = Number(value)
+  if (!Number.isFinite(parsed) || parsed < min || parsed > max) return fallback
+  return Math.floor(parsed)
+}
+
+function normalizeAddress(address) {
+  let value = String(address || '')
+  if (value.startsWith('::ffff:')) value = value.slice(7)
+  return value
+}
+
+function isLoopbackAddress(address) {
+  const value = normalizeAddress(address)
+  return value === '::1' || value === '127.0.0.1' || value.startsWith('127.')
+}
+
+function isLoopbackHost(hostHeader) {
+  let value = String(hostHeader || '').trim().toLowerCase()
+  if (!value) return false
+  if (value.startsWith('[')) {
+    const end = value.indexOf(']')
+    if (end > 0) value = value.slice(1, end)
+  } else {
+    value = value.replace(/:\d+$/, '')
+  }
+  return LOOPBACK_NAMES.has(value) || value.startsWith('127.')
+}
+
+function privateAddressRank(address) {
+  if (/^192\.168\./.test(address)) return 0
+  if (/^10\./.test(address)) return 1
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(address)) return 2
+  if (/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(address)) return 4
+  if (/^169\.254\./.test(address)) return 8
+  return 5
+}
+
+function interfaceRank(name) {
+  if (/docker|veth|br-|vmware|virtualbox|vbox|hyper-v|vethernet|wsl|loopback|utun|tun\d|tap\d/i.test(name)) return 5
+  if (/wi-?fi|wlan|wireless|ethernet|以太网|无线|en\d|eth\d|wlp/i.test(name)) return -1
+  return 0
+}
+
+function parsePairUrl(value) {
+  if (typeof value !== 'string' || value.length > 4096) return null
+  try {
+    const url = new URL(value)
+    return url
+  } catch {
+    return null
+  }
+}
+
+function sendJson(res, status, body, extraHeaders = {}) {
+  if (res.headersSent || res.writableEnded) return
+  const payload = Buffer.from(JSON.stringify(body))
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': payload.length,
+    'Cache-Control': 'no-store',
+    ...extraHeaders,
+  })
+  res.end(payload)
+}
+
+function sendText(res, status, body, contentType = 'text/plain; charset=utf-8') {
+  if (res.headersSent || res.writableEnded) return
+  const payload = Buffer.from(String(body))
+  res.writeHead(status, {
+    'Content-Type': contentType,
+    'Content-Length': payload.length,
+    'Cache-Control': 'no-store',
+  })
+  res.end(payload)
+}
+
+function sendFile(req, res, filePath) {
+  if (res.headersSent || res.writableEnded) return
+  let stat
+  try {
+    stat = fs.statSync(filePath)
+  } catch {
+    sendJson(res, 404, { error: 'not_found', message: '资源不存在' })
+    return
+  }
+  if (!stat.isFile()) {
+    sendJson(res, 404, { error: 'not_found', message: '资源不存在' })
+    return
+  }
+  const ext = path.extname(filePath).toLowerCase()
+  res.writeHead(200, {
+    'Content-Type': MIME[ext] || 'application/octet-stream',
+    'Content-Length': stat.size,
+    'Cache-Control': 'no-store',
+  })
+  if (req.method === 'HEAD') {
+    res.end()
+    return
+  }
+  fs.createReadStream(filePath).on('error', () => res.destroy()).pipe(res)
+}
+
+export class Bridge {
+  constructor(options = {}) {
+    this.ctx = options.ctx || null
+    this.controller = options.controller || this.ctx?.sessionController
+    if (!this.controller) throw new Error('dsh-pocket-bridge: sessionController is unavailable')
+
+    const config = options.config && typeof options.config === 'object' ? options.config : {}
+    this.config = {
+      ...DEFAULT_CONFIG,
+      ...config,
+      host: typeof config.host === 'string' && config.host.trim() ? config.host.trim() : DEFAULT_CONFIG.host,
+      port: Number.isInteger(config.port) && config.port >= 0 && config.port <= 65535 ? config.port : DEFAULT_CONFIG.port,
+      portRetries: Number.isInteger(config.portRetries) && config.portRetries >= 0 ? Math.min(config.portRetries, 50) : DEFAULT_CONFIG.portRetries,
+      pairTtlMs: Number.isFinite(config.pairTtlMs) && config.pairTtlMs >= 30_000 ? Math.min(config.pairTtlMs, 60 * 60 * 1000) : DEFAULT_CONFIG.pairTtlMs,
+      readTimeoutMs: Number.isFinite(config.readTimeoutMs) && config.readTimeoutMs >= 1000 ? config.readTimeoutMs : DEFAULT_CONFIG.readTimeoutMs,
+      writeTimeoutMs: Number.isFinite(config.writeTimeoutMs) && config.writeTimeoutMs >= 1000 ? config.writeTimeoutMs : DEFAULT_CONFIG.writeTimeoutMs,
+    }
+
+    this.packageDir = options.rootDir || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+    this.publicDir = path.join(this.packageDir, 'public')
+    this.version = options.version || '1.0.0'
+    this.dshVersion = options.dshVersion || 'unknown'
+    this.startedAt = Date.now()
+    this.server = null
+    this.port = null
+    this.closed = false
+    this.sseClients = new Set()
+    this.heartbeat = null
+    this.changeTimer = null
+    this.pendingChanges = new Set()
+    this.activePair = null
+    this.pairRate = new Map()
+    this.previewQueue = []
+    this.previewQueued = new Set()
+    this.previewWorker = null
+
+    const dshHome = process.env.DSH_HOME || path.join(os.homedir(), '.dsh')
+    this.stateDir = this.config.stateDir || path.join(dshHome, 'dsh-pocket')
+    fs.mkdirSync(this.stateDir, { recursive: true })
+    this.store = new DeviceStore(path.join(this.stateDir, 'state.json'))
+    // Previews are a disposable list hint. Rebuild them with the current
+    // normalizer after activation so an older cache cannot leak system notices
+    // or stale assistant text into the phone list.
+    this.store.clearPreviews()
+    this.serverName = clampString(this.config.serverName, 64) || os.hostname() || 'DSH Host'
+  }
+
+  log(message) {
+    console.log(`[dsh-pocket] ${message}`)
+  }
+
+  warn(message) {
+    console.warn(`[dsh-pocket] ${message}`)
+  }
+
+  serverInfo() {
+    return {
+      name: this.serverName,
+      hostname: os.hostname(),
+      platform: process.platform,
+      bridgeVersion: this.version,
+      dshVersion: this.dshVersion,
+      apiVersion: API_VERSION,
+      port: this.port,
+    }
+  }
+
+  listNetworkUrls() {
+    const lan = []
+    const seen = new Set()
+    const interfaces = os.networkInterfaces()
+    for (const [name, addresses] of Object.entries(interfaces)) {
+      for (const address of addresses || []) {
+        const family = typeof address.family === 'string' ? address.family : address.family === 4 ? 'IPv4' : 'IPv6'
+        if (family !== 'IPv4' || address.internal) continue
+        if (seen.has(address.address)) continue
+        if (/^169\.254\./.test(address.address)) continue
+        seen.add(address.address)
+        lan.push({
+          address: address.address,
+          name,
+          url: `http://${address.address}:${this.port}`,
+          label: `${name} · ${address.address}`,
+          rank: privateAddressRank(address.address) + interfaceRank(name),
+        })
+      }
+    }
+    lan.sort((a, b) => a.rank - b.rank || a.address.localeCompare(b.address))
+    const clean = lan.map(({ rank: _rank, ...item }) => item)
+    const loopback = {
+      address: '127.0.0.1',
+      name: 'loopback',
+      url: `http://127.0.0.1:${this.port}`,
+      label: '仅当前电脑',
+      loopback: true,
+    }
+    return { lan: clean, loopback }
+  }
+
+  writeRuntime() {
+    try {
+      const { lan, loopback } = this.listNetworkUrls()
+      const runtime = {
+        pid: process.pid,
+        port: this.port,
+        host: this.config.host,
+        pairUrl: `${loopback.url}/pair`,
+        urls: lan,
+        startedAt: this.startedAt,
+        updatedAt: Date.now(),
+        version: this.version,
+      }
+      fs.writeFileSync(path.join(this.stateDir, 'runtime.json'), `${JSON.stringify(runtime, null, 2)}\n`, 'utf8')
+    } catch (error) {
+      this.warn(`could not write runtime info: ${errorText(error)}`)
+    }
+  }
+
+  async start() {
+    if (this.server) return this
+    this.server = http.createServer((req, res) => {
+      this.handle(req, res).catch((error) => this.handleUnhandled(res, error))
+    })
+    this.server.keepAliveTimeout = 65_000
+    this.server.headersTimeout = 70_000
+    this.server.requestTimeout = 0
+    this.server.on('clientError', (error, socket) => {
+      if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\n\r\n')
+    })
+
+    let lastError = null
+    const firstPort = this.config.port
+    for (let offset = 0; offset <= this.config.portRetries; offset += 1) {
+      const port = firstPort === 0 ? 0 : firstPort + offset
+      try {
+        await new Promise((resolve, reject) => {
+          const onError = (error) => {
+            this.server.off('listening', onListening)
+            reject(error)
+          }
+          const onListening = () => {
+            this.server.off('error', onError)
+            resolve()
+          }
+          this.server.once('error', onError)
+          this.server.once('listening', onListening)
+          this.server.listen(port, this.config.host)
+        })
+        lastError = null
+        break
+      } catch (error) {
+        lastError = error
+        if (error && error.code === 'EADDRINUSE' && firstPort !== 0) continue
+        throw error
+      }
+    }
+    if (lastError) throw lastError
+    const address = this.server.address()
+    this.port = typeof address === 'object' && address ? address.port : firstPort
+    this.writeRuntime()
+    this.heartbeat = setInterval(() => {
+      for (const client of this.sseClients) this.writeSse(client, 'ping', { at: Date.now() })
+    }, 20_000)
+    this.heartbeat.unref?.()
+    this.log(`bridge ready on ${this.config.host}:${this.port}`)
+    this.log(`pairing page: http://127.0.0.1:${this.port}/pair`)
+    return this
+  }
+
+  async close() {
+    if (this.closed) return
+    this.closed = true
+    if (this.heartbeat) clearInterval(this.heartbeat)
+    if (this.changeTimer) clearTimeout(this.changeTimer)
+    for (const client of this.sseClients) {
+      try {
+        client.res.end()
+      } catch {}
+    }
+    this.sseClients.clear()
+    if (this.server) {
+      const server = this.server
+      await new Promise((resolve) => {
+        server.close(() => resolve())
+        server.closeAllConnections?.()
+        setTimeout(resolve, 1000).unref?.()
+      })
+    }
+    this.server = null
+  }
+
+  handleUnhandled(res, error) {
+    this.warn(`request failed: ${errorText(error)}`)
+    if (res.headersSent) {
+      try {
+        res.end()
+      } catch {}
+    } else {
+      sendJson(res, 500, { error: 'internal_error', message: '桥接服务处理请求时出现了问题' })
+    }
+  }
+
+  setCommonHeaders(res) {
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Referrer-Policy', 'no-referrer')
+    res.setHeader('X-Frame-Options', 'DENY')
+  }
+
+  applyCors(req, res) {
+    res.setHeader('Access-Control-Allow-Origin', '*')
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-DSHP-Admin')
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+    res.setHeader('Access-Control-Max-Age', '600')
+  }
+
+  isAdminAllowed(req) {
+    return isLoopbackAddress(req.socket?.remoteAddress) && isLoopbackHost(req.headers?.host)
+  }
+
+  async handle(req, res) {
+    this.setCommonHeaders(res)
+    const method = (req.method || 'GET').toUpperCase()
+    const url = new URL(req.url || '/', 'http://localhost')
+    let pathname
+    try {
+      pathname = decodeURIComponent(url.pathname)
+    } catch {
+      sendJson(res, 400, { error: 'bad_path', message: '请求地址格式不正确' })
+      return
+    }
+
+    const adminRoute = pathname === '/pair' || pathname === '/pair/' || pathname.startsWith('/pair/assets/') || pathname.startsWith('/api/admin/')
+    if (!adminRoute && (pathname === '/api/health' || pathname.startsWith('/api/') || pathname === '/m' || pathname.startsWith('/m/'))) {
+      this.applyCors(req, res)
+    }
+
+    if (method === 'OPTIONS') {
+      if (pathname.startsWith('/api/admin/') || pathname.startsWith('/pair')) {
+        sendJson(res, 403, { error: 'forbidden', message: '不允许跨域访问配对管理接口' })
+      } else {
+        res.writeHead(204)
+        res.end()
+      }
+      return
+    }
+
+    if (pathname === '/') {
+      if (method !== 'GET' && method !== 'HEAD') return sendJson(res, 405, { error: 'method_not_allowed' })
+      if (this.isAdminAllowed(req)) {
+        res.writeHead(302, { Location: '/pair', 'Cache-Control': 'no-store' })
+        res.end()
+      } else {
+        res.writeHead(302, { Location: '/m/', 'Cache-Control': 'no-store' })
+        res.end()
+      }
+      return
+    }
+
+    if (adminRoute || pathname === '/favicon.ico') {
+      await this.handleAdmin(req, res, url, pathname, method)
+      return
+    }
+
+    if (pathname === '/api/health') {
+      if (method !== 'GET' && method !== 'HEAD') return sendJson(res, 405, { error: 'method_not_allowed' })
+      sendJson(res, 200, {
+        ok: true,
+        app: APP_ID,
+        apiVersion: API_VERSION,
+        version: this.version,
+        serverName: this.serverName,
+        dshVersion: this.dshVersion,
+        authRequired: true,
+      })
+      return
+    }
+
+    if (pathname === '/api/pair') {
+      if (method !== 'POST') return sendJson(res, 405, { error: 'method_not_allowed', message: '只支持 POST' })
+      await this.handlePair(req, res)
+      return
+    }
+
+    if (pathname.startsWith('/api/')) {
+      const device = this.authenticate(req)
+      if (!device) {
+        sendJson(res, 401, { error: 'unauthorized', message: '设备尚未配对，或配对凭证已经失效' })
+        return
+      }
+      await this.handleApi(req, res, url, pathname, method, device)
+      return
+    }
+
+    if (pathname === '/m' || pathname.startsWith('/m/')) {
+      if (method !== 'GET' && method !== 'HEAD') return sendJson(res, 405, { error: 'method_not_allowed' })
+      await this.handleAppStatic(req, res, pathname)
+      return
+    }
+
+    sendJson(res, 404, { error: 'not_found', message: '未找到该地址' })
+  }
+
+  async handleAdmin(req, res, url, pathname, method) {
+    if (pathname === '/favicon.ico') {
+      res.writeHead(204, { 'Cache-Control': 'no-store' })
+      res.end()
+      return
+    }
+    if (!this.isAdminAllowed(req)) {
+      if (method === 'GET' && (pathname === '/pair' || pathname === '/pair/')) {
+        sendText(res, 403, '配对管理页面只能在这台电脑上通过 http://127.0.0.1 打开。手机上请使用 DSH Pocket。', 'text/plain; charset=utf-8')
+      } else {
+        sendJson(res, 403, { error: 'forbidden', message: '配对管理只能在这台电脑上访问' })
+      }
+      return
+    }
+
+    if (pathname === '/pair' || pathname === '/pair/') {
+      if (method !== 'GET' && method !== 'HEAD') return sendJson(res, 405, { error: 'method_not_allowed' })
+      res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+      sendFile(req, res, path.join(this.publicDir, 'pair.html'))
+      return
+    }
+
+    if (pathname === '/pair/assets/qrcode.js' && (method === 'GET' || method === 'HEAD')) {
+      sendFile(req, res, path.join(this.publicDir, 'vendor', 'qrcode.js'))
+      return
+    }
+
+    if (pathname.startsWith('/pair/assets/') && (method === 'GET' || method === 'HEAD')) {
+      const rel = pathname.slice('/pair/assets/'.length)
+      if (rel.includes('/') || rel.includes('\\') || rel.startsWith('.')) return sendJson(res, 404, { error: 'not_found' })
+      sendFile(req, res, path.join(this.publicDir, rel))
+      return
+    }
+
+    if (method === 'GET' && pathname === '/api/admin/info') {
+      const { lan, loopback } = this.listNetworkUrls()
+      sendJson(res, 200, {
+        server: this.serverInfo(),
+        urls: lan,
+        loopbackUrl: `${loopback.url}/pair`,
+        stateDir: this.stateDir,
+      })
+      return
+    }
+
+    if (method === 'GET' && pathname === '/api/admin/devices') {
+      const connected = new Set([...this.sseClients].map((client) => client.deviceId))
+      const devices = this.store.list().map((device) => ({
+        id: device.id,
+        name: device.name,
+        createdAt: device.createdAt,
+        lastSeenAt: device.lastSeenAt,
+        connected: connected.has(device.id),
+      }))
+      sendJson(res, 200, { devices })
+      return
+    }
+
+    if (method === 'POST' && (pathname === '/api/admin/pair-code' || pathname === '/api/admin/revoke')) {
+      if (req.headers['x-dshp-admin'] !== '1') {
+        sendJson(res, 403, { error: 'forbidden', message: '缺少管理请求标识' })
+        return
+      }
+      let body
+      try {
+        body = await readJsonBody(req, 16 * 1024)
+      } catch (error) {
+        sendJson(res, error.status || 400, { error: error.code || 'bad_request', message: errorText(error) })
+        return
+      }
+
+      if (pathname === '/api/admin/pair-code') {
+        this.ensurePairCode(Boolean(body.force))
+        const { lan, loopback } = this.listNetworkUrls()
+        sendJson(res, 200, this.pairPayload(lan, loopback))
+        return
+      }
+
+      if (pathname === '/api/admin/revoke') {
+        const id = typeof body.deviceId === 'string' ? body.deviceId : ''
+        const ok = this.store.revoke(id)
+        if (ok) {
+          for (const client of [...this.sseClients]) {
+            if (client.deviceId === id) {
+              this.sseClients.delete(client)
+              try {
+                client.res.end()
+              } catch {}
+            }
+          }
+        }
+        sendJson(res, ok ? 200 : 404, ok ? { ok: true } : { error: 'not_found', message: '设备不存在' })
+        return
+      }
+    }
+
+    sendJson(res, 404, { error: 'not_found', message: '未找到该管理接口' })
+  }
+
+  ensurePairCode(force = false) {
+    const now = Date.now()
+    if (!force && this.activePair && !this.activePair.usedAt && this.activePair.expiresAt > now + 5000) {
+      return this.activePair
+    }
+    this.activePair = {
+      code: generatePairCode(),
+      createdAt: now,
+      expiresAt: now + this.config.pairTtlMs,
+      usedAt: null,
+    }
+    return this.activePair
+  }
+
+  pairPayload(lan = this.listNetworkUrls().lan, loopback = this.listNetworkUrls().loopback) {
+    const pair = this.activePair
+    const code = pair ? formatPairCode(pair.code) : ''
+    const urls = lan.map((item) => {
+      const encodedCode = encodeURIComponent(code)
+      return {
+        ...item,
+        appLink: `dshpocket://pair?url=${encodeURIComponent(item.url)}&code=${encodedCode}`,
+        webLink: `${item.url}/m/#pair=${encodedCode}`,
+      }
+    })
+    return {
+      server: this.serverInfo(),
+      code,
+      expiresAt: pair?.expiresAt || 0,
+      ttlMs: this.config.pairTtlMs,
+      urls,
+      loopbackUrl: `${loopback.url}/pair`,
+      qrValue: urls[0]?.appLink || '',
+      webQrValue: urls[0]?.webLink || '',
+      selectedUrl: urls[0]?.url || '',
+      hasLan: urls.length > 0,
+    }
+  }
+
+  authenticate(req) {
+    const header = req.headers.authorization
+    if (typeof header !== 'string') return null
+    const match = /^Bearer\s+(.+)$/i.exec(header.trim())
+    if (!match) return null
+    return this.store.authenticate(match[1].trim()) || null
+  }
+
+  pairRateFor(req) {
+    const key = normalizeAddress(req.socket?.remoteAddress) || 'unknown'
+    const now = Date.now()
+    let entry = this.pairRate.get(key)
+    if (!entry || entry.resetAt <= now) {
+      entry = { failures: 0, resetAt: now + 60_000 }
+      this.pairRate.set(key, entry)
+    }
+    return entry
+  }
+
+  async handlePair(req, res) {
+    const rate = this.pairRateFor(req)
+    if (rate.failures >= 8) {
+      sendJson(res, 429, { error: 'too_many_attempts', message: '配对尝试过于频繁，请稍后再试' })
+      return
+    }
+    let body
+    try {
+      body = await readJsonBody(req, 16 * 1024)
+    } catch (error) {
+      sendJson(res, error.status || 400, { error: error.code || 'bad_request', message: errorText(error) })
+      return
+    }
+    const candidate = normalizePairCode(body.code)
+    const now = Date.now()
+    if (this.activePair && this.activePair.expiresAt <= now) this.activePair = null
+    const pair = this.activePair
+    const valid = Boolean(pair && !pair.usedAt && pair.expiresAt > now && safeEqual(candidate, pair.code))
+    if (!valid) {
+      rate.failures += 1
+      sendJson(res, 401, { error: 'pair_code_invalid', message: '配对码不正确或已经在电脑上过期' })
+      return
+    }
+    const name = clampString(String(body.deviceName || '').replace(/[\u0000-\u001f]/g, ''), 48) || '我的手机'
+    const created = this.store.add(name)
+    pair.usedAt = now
+    const { lan } = this.listNetworkUrls()
+    this.log(`paired new device "${created.device.name}" (${created.device.id}); active devices: ${this.store.list().length}`)
+    sendJson(res, 200, {
+      token: created.token,
+      device: { id: created.device.id, name: created.device.name, createdAt: created.device.createdAt },
+      server: this.serverInfo(),
+      apiVersion: API_VERSION,
+      urls: lan.map(({ address, name: interfaceName, url }) => ({ address, name: interfaceName, url })),
+    })
+  }
+
+  async handleAppStatic(req, res, pathname) {
+    if (pathname === '/m') {
+      res.writeHead(302, { Location: `/m/${new URL(req.url || '/', 'http://localhost').search}`, 'Cache-Control': 'no-store' })
+      res.end()
+      return
+    }
+    let rel = pathname.slice('/m/'.length)
+    if (!rel) rel = 'index.html'
+    if (rel.startsWith('pair') || rel.startsWith('vendor/') || rel.includes('..') || rel.includes('\\')) {
+      sendJson(res, 404, { error: 'not_found', message: '资源不存在' })
+      return
+    }
+    const base = path.resolve(this.publicDir)
+    const file = path.resolve(base, rel)
+    if (file !== base && !file.startsWith(`${base}${path.sep}`)) {
+      sendJson(res, 404, { error: 'not_found', message: '资源不存在' })
+      return
+    }
+    if (rel === 'index.html') {
+      res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'")
+    }
+    sendFile(req, res, file)
+  }
+
+  signalFor(timeoutMs) {
+    return AbortSignal.timeout(timeoutMs)
+  }
+
+  errorStatus(error) {
+    const code = errorCode(error) || ''
+    if (code === 'session/not-found' || code === 'session/migration-required') return 404
+    if (code === 'gateway/bad-request' || code === 'session/title-invalid' || code === 'session/attachment-invalid') return 400
+    if (code === 'session/agent-busy' || code === 'session/writer-held' || code === 'session/conflict' || code === 'session/steer-unavailable') return 409
+    if (code === 'gateway/cancelled' || error?.name === 'TimeoutError' || error?.name === 'AbortError') return 504
+    return 500
+  }
+
+  respondControllerError(res, error, fallback) {
+    const status = this.errorStatus(error)
+    if (status >= 500) this.warn(`${fallback}: ${errorText(error)}`)
+    sendJson(res, status, {
+      error: errorCode(error) || 'dsh_error',
+      message: status === 500 ? fallback : errorText(error),
+    })
+  }
+
+  sessionIdFromPath(raw) {
+    if (typeof raw !== 'string' || raw.length < 1 || raw.length > 180) return null
+    if (!/^[A-Za-z0-9_.:-]+$/.test(raw)) return null
+    return raw
+  }
+
+  async listRawSessions(signal) {
+    const result = await this.controller.list({}, signal)
+    const items = Array.isArray(result?.items) ? result.items : Array.isArray(result) ? result : []
+    return items
+  }
+
+  async handleApi(req, res, url, pathname, method, device) {
+    if (pathname === '/api/me') {
+      if (method !== 'GET') return sendJson(res, 405, { error: 'method_not_allowed' })
+      sendJson(res, 200, {
+        device: { id: device.id, name: device.name, createdAt: device.createdAt },
+        server: this.serverInfo(),
+        features: { send: true, cancel: true, createSession: true, liveUpdates: true, olderMessages: true },
+        generatedAt: Date.now(),
+      })
+      return
+    }
+
+    if (pathname === '/api/sessions') {
+      if (method === 'GET') {
+        try {
+          const raw = await this.listRawSessions(this.signalFor(this.config.readTimeoutMs))
+          const includeAll = url.searchParams.get('all') === '1'
+          const visible = raw.filter((summary) => includeAll || (!summary.blank && summary.origin !== 'subagent'))
+          const sessions = visible
+            .map((summary) => summaryView(summary, this.store.getPreview(String(summary.sessionId))))
+            .sort((a, b) => b.updatedAt - a.updatedAt)
+            .slice(0, 400)
+          this.queuePreviewPrefetch(visible)
+          sendJson(res, 200, { sessions, total: raw.length, generatedAt: Date.now() })
+        } catch (error) {
+          if (errorCode(error) === 'gateway/cancelled' || error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+            sendJson(res, 504, { error: 'timeout', message: '读取会话列表超时，请稍后重试' })
+          } else {
+            this.respondControllerError(res, error, '读取会话列表失败，请确认 DSH 仍在运行')
+          }
+        }
+        return
+      }
+      if (method === 'POST') {
+        let body
+        try {
+          body = await readJsonBody(req, 16 * 1024)
+        } catch (error) {
+          sendJson(res, error.status || 400, { error: error.code || 'bad_request', message: errorText(error) })
+          return
+        }
+        const request = {}
+        if (typeof body.cwd === 'string' && body.cwd.trim()) request.cwd = body.cwd.trim()
+        if (typeof body.agentPreset === 'string' && body.agentPreset.trim()) request.agentPreset = body.agentPreset.trim()
+        try {
+          const created = await this.controller.create(request)
+          const sessionId = String(created?.sessionId || '')
+          if (!sessionId) throw new Error('DSH did not return a Session identity')
+          sendJson(res, 200, { sessionId, agentPreset: created?.agentPreset || null })
+        } catch (error) {
+          this.respondControllerError(res, error, '新建会话失败')
+        }
+        return
+      }
+      return sendJson(res, 405, { error: 'method_not_allowed' })
+    }
+
+    const eventsMatch = /^\/api\/sessions\/([^/]+)\/events$/.exec(pathname)
+    const detailMatch = /^\/api\/sessions\/([^/]+)$/.exec(pathname)
+    const messagesMatch = /^\/api\/sessions\/([^/]+)\/messages$/.exec(pathname)
+    const cancelMatch = /^\/api\/sessions\/([^/]+)\/cancel$/.exec(pathname)
+
+    if (detailMatch || eventsMatch) {
+      if (method !== 'GET') return sendJson(res, 405, { error: 'method_not_allowed' })
+      const sessionId = this.sessionIdFromPath((detailMatch || eventsMatch)[1])
+      if (!sessionId) return sendJson(res, 400, { error: 'bad_session_id', message: '会话标识不正确' })
+      await this.handleSessionRead(req, res, url, sessionId)
+      return
+    }
+
+    if (messagesMatch) {
+      if (method !== 'POST') return sendJson(res, 405, { error: 'method_not_allowed' })
+      const sessionId = this.sessionIdFromPath(messagesMatch[1])
+      if (!sessionId) return sendJson(res, 400, { error: 'bad_session_id', message: '会话标识不正确' })
+      await this.handleMessageSend(req, res, sessionId)
+      return
+    }
+
+    if (cancelMatch) {
+      if (method !== 'POST') return sendJson(res, 405, { error: 'method_not_allowed' })
+      const sessionId = this.sessionIdFromPath(cancelMatch[1])
+      if (!sessionId) return sendJson(res, 400, { error: 'bad_session_id', message: '会话标识不正确' })
+      try {
+        const value = await this.controller.cancel({ sessionId })
+        sendJson(res, 200, { accepted: value?.accepted !== false })
+      } catch (error) {
+        this.respondControllerError(res, error, '停止当前回复失败')
+      }
+      return
+    }
+
+    if (pathname === '/api/events') {
+      if (method !== 'GET') return sendJson(res, 405, { error: 'method_not_allowed' })
+      this.handleSse(req, res, device)
+      return
+    }
+
+    sendJson(res, 404, { error: 'not_found', message: '未找到该接口' })
+  }
+
+  async handleSessionRead(req, res, url, sessionId) {
+    const limit = parsePositiveInt(url.searchParams.get('limit'), 140, 10, 300)
+    const beforeRaw = url.searchParams.get('before')
+    const before = beforeRaw === null ? null : parsePositiveInt(beforeRaw, -1, 0, Number.MAX_SAFE_INTEGER)
+    const signal = this.signalFor(this.config.readTimeoutMs)
+    const pageRequest = {
+      address: { kind: 'session', sessionId },
+      maxMessages: limit,
+      turnWindow: { minMessages: Math.min(40, limit), minTurns: 2 },
+    }
+    if (before !== null && before >= 0) pageRequest.beforeSeq = before
+
+    const [stateResult, pageResult, listResult] = await Promise.allSettled([
+      this.controller.state({ sessionId }, signal),
+      this.controller.events(pageRequest, signal),
+      this.listRawSessions(signal),
+    ])
+
+    if (pageResult.status === 'rejected') {
+      this.respondControllerError(res, pageResult.reason, '读取会话内容失败')
+      return
+    }
+    const page = pageResult.value || {}
+    const normalized = normalizeRecords(page.records || [])
+    const state = stateResult.status === 'fulfilled' && stateResult.value
+      ? stateResult.value
+      : { running: false, active: false, pendingInput: [], queue: [], cursor: null }
+    const summaries = listResult.status === 'fulfilled' ? listResult.value : []
+    const found = summaries.find((item) => String(item.sessionId) === sessionId)
+    const rawSummary = found || {
+      sessionId,
+      updatedAt: normalized.messages.at(-1)?.time || 0,
+      running: Boolean(state.running),
+      blank: normalized.messages.length === 0,
+      agentAvailable: Boolean(state.running || state.active),
+      cwd: '',
+      projections: { values: { title: normalized.preview ? normalized.preview.slice(0, 60) : '未命名对话' } },
+    }
+    const session = summaryView(rawSummary, normalized.preview || this.store.getPreview(sessionId))
+    if (normalized.preview) this.store.setPreview(sessionId, normalized.preview)
+    const queue = Array.isArray(state.queue) ? state.queue : []
+    const pendingInput = Array.isArray(state.pendingInput) ? state.pendingInput : []
+    sendJson(res, 200, {
+      session,
+      state: {
+        running: Boolean(state.running),
+        active: Boolean(state.active),
+        cursor: state.cursor ?? null,
+        pendingInput,
+        queueCount: queue.length,
+      },
+      messages: normalized.messages,
+      toolCalls: normalized.toolCalls,
+      hasMore: Boolean(page.hasMore),
+      oldestSeq: normalized.oldestSeq,
+      nextBefore: normalized.oldestSeq ?? (Number.isFinite(Number(page.cursor)) ? Number(page.cursor) : null),
+      activity: activityFrom(state, normalized),
+      generatedAt: Date.now(),
+    })
+  }
+
+  async handleMessageSend(req, res, sessionId) {
+    let body
+    try {
+      body = await readJsonBody(req, 512 * 1024)
+    } catch (error) {
+      sendJson(res, error.status || 400, { error: error.code || 'bad_request', message: errorText(error) })
+      return
+    }
+    if (typeof body.text !== 'string' || !body.text.trim()) {
+      sendJson(res, 400, { error: 'empty_message', message: '消息内容不能为空' })
+      return
+    }
+    if (body.text.length > MAX_MESSAGE_CHARS) {
+      sendJson(res, 400, { error: 'message_too_long', message: `消息过长，请控制在 ${MAX_MESSAGE_CHARS} 个字符以内` })
+      return
+    }
+    const mode = body.mode === 'steer' ? 'steer' : 'queue'
+    const rawRequestId = typeof body.requestId === 'string' ? body.requestId.trim() : ''
+    const requestId = /^[A-Za-z0-9_-]{8,80}$/.test(rawRequestId) ? rawRequestId : newId()
+    let clientTimeZone = 'Asia/Shanghai'
+    if (typeof body.clientTimeZone === 'string' && body.clientTimeZone.length <= 80) {
+      try {
+        new Intl.DateTimeFormat('en', { timeZone: body.clientTimeZone }).format(new Date())
+        clientTimeZone = body.clientTimeZone
+      } catch {}
+    }
+    const request = {
+      requestId,
+      sessionId,
+      mode,
+      content: [{ type: 'text', text: body.text }],
+      clientTimeZone,
+    }
+    try {
+      const value = await this.controller.prompt(request, this.signalFor(this.config.writeTimeoutMs))
+      if (!value?.accepted) throw new Error('prompt was not accepted')
+      sendJson(res, 200, { accepted: true, requestId, mode, sessionId })
+    } catch (error) {
+      this.respondControllerError(res, error, '消息发送失败，请稍后重试')
+    }
+  }
+
+  handleSse(req, res, device) {
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    })
+    res.flushHeaders?.()
+    res.socket?.setNoDelay?.(true)
+    res.socket?.setTimeout?.(0)
+    const client = { res, deviceId: device.id, connectedAt: Date.now() }
+    this.sseClients.add(client)
+    const cleanup = () => {
+      this.sseClients.delete(client)
+    }
+    req.on('close', cleanup)
+    res.on('close', cleanup)
+    res.on('error', cleanup)
+    this.writeSse(client, 'hello', { at: Date.now(), server: this.serverInfo(), deviceId: device.id })
+  }
+
+  observeSessionEvent(sessionId, event) {
+    if (!sessionId || !event || typeof event !== 'object') return
+    if (event.type !== 'user/message' && event.type !== 'assistant/message') return
+    try {
+      const normalized = normalizeRecords([{ type: 'event', event }])
+      if (normalized.preview) this.store.setPreview(String(sessionId), normalized.preview)
+    } catch {}
+  }
+
+  queuePreviewPrefetch(sessions) {
+    if (this.closed) return
+    let added = 0
+    for (const summary of sessions) {
+      if (added >= 12 || this.previewQueued.size >= 24) break
+      const id = String(summary.sessionId || '')
+      if (!id || summary.blank || summary.origin === 'subagent') continue
+      if (this.store.getPreview(id) || this.previewQueued.has(id)) continue
+      this.previewQueued.add(id)
+      this.previewQueue.push({ id, updatedAt: summary.updatedAt })
+      added += 1
+    }
+    if (!this.previewQueue.length) return
+    if (!this.previewWorker) {
+      this.previewWorker = this.drainPreviewQueue().finally(() => {
+        this.previewWorker = null
+        this.notifyChanged('*', 'previews')
+      })
+    }
+  }
+
+  async drainPreviewQueue() {
+    while (!this.closed && this.previewQueue.length) {
+      const job = this.previewQueue.shift()
+      try {
+        if (!this.store.getPreview(job.id)) {
+          const page = await this.controller.events({
+            address: { kind: 'session', sessionId: job.id },
+            maxMessages: 16,
+          }, this.signalFor(this.config.readTimeoutMs))
+          const normalized = normalizeRecords(page?.records || [])
+          if (normalized.preview) this.store.setPreview(job.id, normalized.preview)
+        }
+      } catch (error) {
+        this.warn(`could not prefetch preview for ${job.id}: ${errorText(error)}`)
+      } finally {
+        this.previewQueued.delete(job.id)
+      }
+    }
+  }
+
+  writeSse(client, event, data) {
+    const res = client?.res
+    if (!res || res.writableEnded || res.destroyed) {
+      if (client) this.sseClients.delete(client)
+      return
+    }
+    try {
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
+    } catch {
+      this.sseClients.delete(client)
+    }
+  }
+
+  notifyChanged(sessionId, reason = '') {
+    if (this.closed) return
+    this.pendingChanges.add(typeof sessionId === 'string' && sessionId ? sessionId : '*')
+    if (!this.pendingChanges.has('*')) this.pendingChanges.add('*')
+    if (this.changeTimer) return
+    this.changeTimer = setTimeout(() => {
+      this.changeTimer = null
+      const sessions = [...this.pendingChanges].filter((item) => item !== '*')
+      this.pendingChanges.clear()
+      const data = { at: Date.now(), sessions, reason }
+      for (const client of [...this.sseClients]) this.writeSse(client, 'changed', data)
+    }, 220)
+    this.changeTimer.unref?.()
+  }
+}
+
+export function createBridge(options) {
+  return new Bridge(options)
+}

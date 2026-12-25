@@ -1,0 +1,62 @@
+plugins {
+    id "com.android.application"
+}
+
+def keystoreProps = new Properties()
+def keystorePropsFile = rootProject.file("keystore.properties")
+if (keystorePropsFile.exists()) {
+    keystorePropsFile.withInputStream { keystoreProps.load(it) }
+}
+
+android {
+    namespace "cn.dsh.pocket"
+    compileSdk 35
+    buildToolsVersion "35.0.0"
+
+    defaultConfig {
+        applicationId "cn.dsh.pocket"
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName "1.0.0"
+    }
+
+    signingConfigs {
+        release {
+            storeFile rootProject.file(keystoreProps["storeFile"] ?: "dsh-pocket-release.jks")
+            storePassword keystoreProps["storePassword"]
+            keyAlias keystoreProps["keyAlias"] ?: "dsh-pocket"
+            keyPassword keystoreProps["keyPassword"]
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            shrinkResources false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    sourceSets {
+        main {
+            assets.srcDirs += ["$buildDir/generated/assets"]
+        }
+    }
+}
+
+def syncWebAssets = tasks.register("syncWebAssets", Sync) {
+    from(rootProject.file("../plugin/public")) {
+        include "index.html", "app.js", "styles.css", "markdown.js", "manifest.webmanifest", "icon.svg"
+    }
+    into("$buildDir/generated/assets/www")
+}
+
+tasks.named("preBuild").configure {
+    dependsOn(syncWebAssets)
+}

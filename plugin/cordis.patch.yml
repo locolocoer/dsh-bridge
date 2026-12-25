@@ -1,0 +1,7 @@
+# DSH Pocket bridge bundle. Local installation is linked by DSH's plugin manager.
+- insert:
+    - id: dsh-pocket-bridge
+      name: 'dsh-pocket-bridge'
+      config:
+        port: 47821
+        host: '0.0.0.0'

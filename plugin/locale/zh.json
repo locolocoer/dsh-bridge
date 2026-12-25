@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "DSH Pocket 手机桥接",
+    "description": "在你自己的 Wi-Fi 内提供带配对的会话桥接，让 DSH Pocket 手机端查看会话历史并发送消息到本机 DSH。",
+    "detail": "docs/DETAIL.md"
+  }
+}

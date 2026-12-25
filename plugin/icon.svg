@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="DSH Pocket">
+  <defs>
+    <linearGradient id="bg" x1="40" y1="24" x2="220" y2="232" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1D6B5D"/>
+      <stop offset="1" stop-color="#0E3F39"/>
+    </linearGradient>
+    <linearGradient id="glow" x1="96" y1="72" x2="176" y2="168" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFF2D8"/>
+      <stop offset="1" stop-color="#FFD69A"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="60" fill="url(#bg)"/>
+  <circle cx="202" cy="52" r="34" fill="#62C3AD" opacity=".22"/>
+  <path d="M66 66c0-11 9-20 20-20h84c11 0 20 9 20 20v72c0 11-9 20-20 20h-37l-31 28c-5 4-12 0-12-6v-22h-4c-11 0-20-9-20-20V66Z" fill="url(#glow)"/>
+  <path d="M96 88h62M96 110h44M96 132h52" fill="none" stroke="#16594E" stroke-width="11" stroke-linecap="round"/>
+  <circle cx="184" cy="184" r="34" fill="#EF8B57"/>
+  <path d="M184 164v40M164 184h40" stroke="#FFF7E9" stroke-width="10" stroke-linecap="round"/>
+</svg>

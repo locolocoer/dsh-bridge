@@ -1,0 +1,111 @@
+name: iOS unsigned IPA
+
+on:
+  push:
+    branches: [main]
+    tags: ['ios-v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-unsigned-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-unsigned-ipa:
+    name: Build unsigned iOS IPA
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Show Apple toolchain
+        run: |
+          xcodebuild -version
+          xcode-select -p
+          swift --version
+
+      - name: Sync shared mobile web assets
+        run: sh ios/sync-web.sh
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build unsigned device app
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project DSHPocket.xcodeproj \
+            -scheme DSHPocket \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            clean build 2>&1 | tee "$RUNNER_TEMP/xcodebuild.log"
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/DSHPocket.app"
+          test -d "$APP"
+          echo "Built app: $APP"
+          file "$APP/DSHPocket"
+          /usr/bin/codesign -dv "$APP" 2>&1 || true
+          if [ -e "$APP/_CodeSignature" ]; then
+            echo "Unexpected _CodeSignature directory in unsigned build" >&2
+            exit 1
+          fi
+          mkdir -p build/Payload dist
+          rm -rf build/Payload/DSHPocket.app
+          cp -R "$APP" build/Payload/
+          (cd build && zip -qry -X "../dist/DSH-Pocket-iOS-1.0.0-unsigned.ipa" Payload)
+          ls -lh dist/DSH-Pocket-iOS-1.0.0-unsigned.ipa
+          unzip -t dist/DSH-Pocket-iOS-1.0.0-unsigned.ipa | tail -n 2
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DSH-Pocket-iOS-unsigned
+          path: dist/DSH-Pocket-iOS-1.0.0-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: ${{ runner.temp }}/xcodebuild.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Publish unsigned IPA on ios-v* tag
+        if: startsWith(github.ref, 'refs/tags/ios-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="$GITHUB_REF_NAME"
+          NOTES="Unsigned native iOS build of DSH Pocket. Download the IPA, re-sign it with your own Apple ID / certificate (Sideloadly, AltStore, or Xcode), then install on iPhone. This file is intentionally unsigned and cannot be installed as-is."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/DSH-Pocket-iOS-1.0.0-unsigned.ipa --clobber
+          else
+            gh release create "$TAG" dist/DSH-Pocket-iOS-1.0.0-unsigned.ipa \
+              --title "DSH Pocket iOS $TAG (unsigned IPA)" \
+              --notes "$NOTES" \
+              --verify-tag
+          fi
