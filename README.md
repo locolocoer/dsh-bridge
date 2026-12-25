@@ -448,7 +448,8 @@ curl.exe -sS -o NUL -w "%{http_code}`n" https://fdx.flyingfry.cc/api/trpc/ping  
 
 **1.2.3 验证记录（模型与推理等级）**：
 
-- Android APK 1.2.3 (versionCode 12) 本地构建成功：**74,055 字节**，SHA-256 `C08A0A84DCF715102E5D39A4E8D353DD852CC4AA8BC062128E7D8758D6BFD00D`；iOS Actions 构建与 OSS 发布待填入。
+- `ios-v1.2.3` 标签的 [Release 构建 run 51777460269](https://github.com/locolocoer/dsh-bridge/actions/runs/51777460269) **成功**并创建 GitHub Release。Android APK 1.2.3 (versionCode 12) 本地构建成功：**74,055 字节**，SHA-256 `C08A0A84DCF715102E5D39A4E8D353DD852CC4AA8BC062128E7D8758D6BFD00D`。
+- 官方 [GitHub Release IPA](https://github.com/locolocoer/dsh-bridge/releases/download/ios-v1.2.3/DSH-Pocket-iOS-1.2.3-unsigned.ipa)：**433,484 字节，SHA-256 `868222158250896621D2E206E78D686CB0FC7626AC0295F2EBAC493607268187`**。Bundle `cn.dsh.pocket` **1.2.3 (12)**、arm64、无签名，`verify-ios-ipa.py` 全部通过。
 - 后端 `tools/tests/models.test.mjs`：**7 model selection checks passed**；手机视口 `tools/model-flow.mjs`：**MODEL FLOW PASSED**（模型/推理胶囊 44×44 同一行、分组模型目录与说明、当前模型/等级标记、模型切换仅提交 provider/model、推理切换提交精确 effort id、刷新会话保持选择、无 JS/控制台错误）。
 - 接口与数据来源：`GET /api/models` 读取 `modelController.catalog()`；`POST /api/sessions/:id/model` 先校验目录与推理等级，再调用 `sessionController.selectModel()`。目录仅转发展示/选择所需字段，不返回模型角标、提供方配置或凭证；`session.summary.modelSelection` 只暴露清洗后的 `next/lastUsed`。DSH 官方接口确认选择对当前会话从下一次请求生效并由 DSH 后台保存默认值。
 - 全量回归：`bridge.test.mjs` 19 项、`files.test.mjs` 6 项、`uploads.test.mjs` 8 项、`approvals.test.mjs` 7 项、`quota.test.mjs` 5 项、`models.test.mjs` 7 项、`check-contrast` 42/42、`hig-audit`（实时桥接仍为 v1.2.2，旧版下模型胶囊按版本隐藏）、`upload-flow`、`file-access-flow`、`permission-flow`、`quota-flow`、`model-flow`、`workspace-flow`、`file-flow`、`ios-bridge-flow`、`path-prefix-flow` 全部通过。
