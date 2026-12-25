@@ -55,7 +55,7 @@ try {
 $source = Join-Path $androidDir 'app\build\outputs\apk\release\app-release.apk'
 $dist = Join-Path $root 'dist'
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
-$destination = Join-Path $dist 'DSH-Pocket-Android-1.1.2.apk'
+$destination = Join-Path $dist 'DSH-Pocket-Android-1.1.3.apk'
 Copy-Item -LiteralPath $source -Destination $destination -Force
 $file = Get-Item -LiteralPath $destination
 $hash = (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash

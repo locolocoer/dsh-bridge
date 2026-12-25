@@ -18,12 +18,7 @@ private final class ScriptMessageProxy: NSObject, WKScriptMessageHandler {
 }
 
 final class PocketViewController: UIViewController, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
-    private static let cream = UIColor(
-        red: 244.0 / 255.0,
-        green: 241.0 / 255.0,
-        blue: 233.0 / 255.0,
-        alpha: 1.0
-    )
+    private static let paper = UIColor.systemGroupedBackground
     private static let bridgeName = "dshPocket"
 
     private var webView: WKWebView!
@@ -32,12 +27,17 @@ final class PocketViewController: UIViewController, WKScriptMessageHandler, WKNa
     private var pendingLink: String?
 
     override var preferredStatusBarStyle: UIStatusBarStyle {
-        .darkContent
+        traitCollection.userInterfaceStyle == .dark ? .lightContent : .darkContent
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        setNeedsStatusBarAppearanceUpdate()
     }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = Self.cream
+        view.backgroundColor = Self.paper
         configureWebView()
         loadBundledShell()
     }
@@ -67,8 +67,8 @@ final class PocketViewController: UIViewController, WKScriptMessageHandler, WKNa
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.isOpaque = false
-        webView.backgroundColor = Self.cream
-        webView.scrollView.backgroundColor = Self.cream
+        webView.backgroundColor = Self.paper
+        webView.scrollView.backgroundColor = Self.paper
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.scrollView.bounces = false
         webView.allowsBackForwardNavigationGestures = false

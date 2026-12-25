@@ -9,6 +9,7 @@
     lastServer: 'dshpocket.lastServer.v1',
     deviceName: 'dshpocket.deviceName.v1',
     collapsedWorkspaces: 'dshpocket.collapsedWorkspaces.v1',
+    theme: 'dshpocket.theme.v1',
   }
 
   function byId(id) { return document.getElementById(id) }
@@ -180,6 +181,7 @@
   var storedSessions = loadStored(STORAGE.sessions, null)
   var storedConfig = sanitizeConfig(loadStored(STORAGE.config, null))
   var storedCollapsed = loadStored(STORAGE.collapsedWorkspaces, {})
+  var themeMedia = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null
   var initialHash = window.location.hash || ''
 
   var state = {
@@ -193,6 +195,7 @@
     filter: 'all',
     query: '',
     collapsedWorkspaces: storedCollapsed && typeof storedCollapsed === 'object' && !Array.isArray(storedCollapsed) ? storedCollapsed : {},
+    themePreference: normalizeThemePreference(loadStored(STORAGE.theme, 'system')),
     online: false,
     netKnown: false,
     route: { name: 'boot' },
@@ -222,7 +225,7 @@
       'sheetBackdrop', 'newSheet', 'newSheetCloseBtn', 'newProjectList', 'newProjectNote', 'newCancelBtn',
       'newCreateBtn', 'settingsSheet', 'settingsCloseBtn', 'settingsServerName', 'settingsDeviceName',
       'settingsOnline', 'settingsUrl', 'settingsBridgeVersion', 'settingsDshVersion', 'settingsDeviceId',
-      'disconnectBtn', 'toast',
+      'disconnectBtn', 'themeControl', 'toast',
     ].forEach(function (id) { elements[id] = byId(id) })
   }
 
@@ -280,6 +283,35 @@
       elements.settingsOnline.classList.toggle('is-offline', offline)
       elements.settingsOnline.querySelector('span').textContent = offline ? '离线' : '在线'
     }
+  }
+
+  /* ---------------- appearance ---------------- */
+
+  function normalizeThemePreference(value) {
+    return value === 'light' || value === 'dark' ? value : 'system'
+  }
+
+  function updateThemeControl() {
+    if (!elements.themeControl) return
+    var options = elements.themeControl.querySelectorAll('[data-theme-preference]')
+    for (var i = 0; i < options.length; i += 1) {
+      var active = options[i].dataset.themePreference === state.themePreference
+      options[i].classList.toggle('is-active', active)
+      options[i].setAttribute('aria-checked', active ? 'true' : 'false')
+    }
+  }
+
+  function applyTheme() {
+    var dark = state.themePreference === 'dark' || (state.themePreference === 'system' && Boolean(themeMedia && themeMedia.matches))
+    var resolved = dark ? 'dark' : 'light'
+    document.documentElement.dataset.theme = resolved
+    var meta = document.querySelector('meta[name="theme-color"]')
+    if (meta) {
+      var bg = ''
+      try { bg = window.getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() } catch (error) {}
+      meta.setAttribute('content', bg || (dark ? '#000000' : '#f2f2f7'))
+    }
+    updateThemeControl()
   }
 
   async function apiFetch(pathname, options) {
@@ -965,9 +997,10 @@
     elements.settingsServerName.textContent = (config.server && config.server.name) || '我的电脑'
     elements.settingsDeviceName.textContent = '此手机 · ' + ((config.device && config.device.name) || '已配对')
     elements.settingsUrl.textContent = config.baseUrl.replace(/^https?:\/\//, '')
-    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.1.2')
+    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.1.3')
     elements.settingsDshVersion.textContent = 'v' + ((config.server && config.server.dshVersion) || '—')
     elements.settingsDeviceId.textContent = (config.device && config.device.name) || '已配对'
+    updateThemeControl()
     updateConnectionUi()
   }
 
@@ -1545,6 +1578,13 @@
     })
     elements.newCreateBtn.addEventListener('click', createNewSession)
     elements.disconnectBtn.addEventListener('click', disconnectPhone)
+    elements.themeControl.addEventListener('click', function (event) {
+      var option = event.target.closest('[data-theme-preference]')
+      if (!option) return
+      state.themePreference = normalizeThemePreference(option.dataset.themePreference)
+      saveStored(STORAGE.theme, state.themePreference)
+      applyTheme()
+    })
     elements.refreshListBtn.addEventListener('click', manualRefreshList)
     elements.listBannerBtn.addEventListener('click', function () {
       if (!state.config) return
@@ -1648,6 +1688,13 @@
     })
     window.addEventListener('popstate', routeFromLocation)
     window.addEventListener('hashchange', routeFromLocation)
+    if (themeMedia) {
+      var onSystemThemeChange = function () {
+        if (state.themePreference === 'system') applyTheme()
+      }
+      if (themeMedia.addEventListener) themeMedia.addEventListener('change', onSystemThemeChange)
+      else if (themeMedia.addListener) themeMedia.addListener(onSystemThemeChange)
+    }
     window.addEventListener('focus', function () {
       if (!state.config) return
       if (state.route.name === 'list') refreshSessions({ silent: true })
@@ -1667,6 +1714,7 @@
   async function boot() {
     setupElements()
     bindEvents()
+    applyTheme()
     window.__dshPocketDeliverPairLink = handlePairLink
     window.__dshPocketHandleBack = handleBack
     tickHandle = setInterval(tick, 1000)

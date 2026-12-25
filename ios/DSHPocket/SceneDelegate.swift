@@ -14,9 +14,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let controller = PocketViewController()
         pocketController = controller
         window.rootViewController = controller
-        window.backgroundColor = UIColor(red: 244.0 / 255.0, green: 241.0 / 255.0, blue: 233.0 / 255.0, alpha: 1.0)
-        window.tintColor = UIColor(red: 30.0 / 255.0, green: 122.0 / 255.0, blue: 104.0 / 255.0, alpha: 1.0)
-        window.overrideUserInterfaceStyle = .light
+        window.backgroundColor = .systemGroupedBackground
+        window.tintColor = UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(red: 73.0 / 255.0, green: 211.0 / 255.0, blue: 184.0 / 255.0, alpha: 1.0)
+                : UIColor(red: 8.0 / 255.0, green: 122.0 / 255.0, blue: 101.0 / 255.0, alpha: 1.0)
+        }
         self.window = window
         window.makeKeyAndVisible()
 
