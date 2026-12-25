@@ -43,7 +43,7 @@ try {
   await sleep(3000)
   await shot(page, '02-sessions.png')
   console.log('cards', await page.evaluate("document.querySelectorAll('.session-card').length"))
-  console.log('first cards', JSON.stringify(await page.evaluate("[...document.querySelectorAll('.session-card')].slice(0,4).map(el => ({title: el.querySelector('.session-title').textContent, preview: el.querySelector('.session-preview').textContent, workspace: el.querySelector('.session-workspace').innerText, time: el.querySelector('.session-time').textContent}))"), null, 2))
+  console.log('first cards', JSON.stringify(await page.evaluate("[...document.querySelectorAll('.session-card')].slice(0,4).map(el => ({title: el.querySelector('.session-title').textContent, preview: el.querySelector('.session-preview').textContent, workspace: el.closest('.workspace-group').querySelector('.workspace-name').textContent, time: el.querySelector('.session-time').textContent}))"), null, 2))
   console.log('summary', await page.text('#runSummary'))
 
   logStep('search and filter')

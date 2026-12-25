@@ -8,6 +8,7 @@
     drafts: 'dshpocket.drafts.v1',
     lastServer: 'dshpocket.lastServer.v1',
     deviceName: 'dshpocket.deviceName.v1',
+    collapsedWorkspaces: 'dshpocket.collapsedWorkspaces.v1',
   }
 
   function byId(id) { return document.getElementById(id) }
@@ -178,6 +179,7 @@
 
   var storedSessions = loadStored(STORAGE.sessions, null)
   var storedConfig = sanitizeConfig(loadStored(STORAGE.config, null))
+  var storedCollapsed = loadStored(STORAGE.collapsedWorkspaces, {})
   var initialHash = window.location.hash || ''
 
   var state = {
@@ -190,6 +192,7 @@
     lastServerUrl: loadStored(STORAGE.lastServer, '') || '',
     filter: 'all',
     query: '',
+    collapsedWorkspaces: storedCollapsed && typeof storedCollapsed === 'object' && !Array.isArray(storedCollapsed) ? storedCollapsed : {},
     online: false,
     netKnown: false,
     route: { name: 'boot' },
@@ -339,6 +342,8 @@
     state.lastServerUrl = lastBase
     saveStored(STORAGE.lastServer, lastBase)
     removeStored(STORAGE.config)
+    state.collapsedWorkspaces = {}
+    removeStored(STORAGE.collapsedWorkspaces)
     state.sessions = []
     state.sessionsLoaded = false
     state.sessionsError = null
@@ -534,6 +539,8 @@
       state.chat.pending = []
       state.chat.drafts = {}
       removeStored(STORAGE.drafts)
+      state.collapsedWorkspaces = {}
+      removeStored(STORAGE.collapsedWorkspaces)
       state.chat.error = null
       state.chat.loading = false
       state.chat.sendBusy = false
@@ -628,32 +635,106 @@
   function sessionWorkspace(session) { return (session && (session.workspace || session.cwd)) || '' }
   function sessionPreview(session) { return (session && session.preview) || '打开查看对话' }
 
+  function sessionWorkspaceKey(session) {
+    var cwd = String(session && session.cwd || '').replace(/[\\/]+$/, '')
+    if (cwd) {
+      var normalized = cwd.replace(/\\/g, '/')
+      return /^[A-Za-z]:\//.test(normalized) ? normalized.toLowerCase() : normalized
+    }
+    return 'workspace:' + (sessionWorkspace(session) || '默认工作区')
+  }
+
+  function sessionGroups(sessions) {
+    var groups = []
+    var byKey = {}
+    sessions.forEach(function (session) {
+      var key = sessionWorkspaceKey(session)
+      var group = byKey[key]
+      if (!group) {
+        group = {
+          key: key,
+          name: sessionWorkspace(session) || '默认工作区',
+          path: session.cwd || '',
+          sessions: [],
+          running: 0,
+          latestAt: 0,
+        }
+        byKey[key] = group
+        groups.push(group)
+      }
+      group.sessions.push(session)
+      if (session.running) group.running += 1
+      var updatedAt = Number(session.updatedAt) || 0
+      if (updatedAt > group.latestAt) group.latestAt = updatedAt
+      if (!group.path && session.cwd) group.path = session.cwd
+    })
+    groups.sort(function (a, b) {
+      return (b.latestAt - a.latestAt) || a.name.localeCompare(b.name)
+    })
+    return groups
+  }
+
+  function workspaceTone(key) {
+    return Math.abs(parseInt(hashText(key), 36)) % 5
+  }
+
   function sessionCard(session, index) {
-    var workspace = sessionWorkspace(session) || '默认工作区'
     var title = sessionTitle(session)
     var preview = sessionPreview(session)
-    var tone = Math.abs(parseInt(hashText(workspace + title), 36)) % 5
-    var chars = Array.from(workspace.replace(/^[\\/]+/, '').trim() || title.trim() || '对')
-    var initial = (chars[0] || '对').toUpperCase()
     var badges = ''
     if (session.running) badges += '<span class="status-badge"><i></i>运行中</span>'
     if (session.origin === 'rewind') badges += '<span class="soft-badge">分支</span>'
     else if (session.origin === 'side') badges += '<span class="soft-badge">旁支</span>'
     return [
       '<button type="button" class="session-card' + (session.running ? ' is-running' : '') + '" data-session-id="' + esc(session.id) + '" aria-label="打开会话：' + esc(title) + '" style="animation-delay:' + Math.min(index * 35, 210) + 'ms">',
-      '  <span class="session-tile" data-tone="' + tone + '">' + esc(initial) + '</span>',
       '  <span class="session-body">',
       '    <span class="session-meta">',
-      '      <span class="session-workspace"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.4h7a2 2 0 0 1 2 2v6.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7.5Z"/></svg><span>' + esc(workspace.split(/[\\/]/).pop() || workspace) + '</span></span>',
+      badges ? '      <span class="session-badges">' + badges + '</span>' : '      <span class="session-badges"></span>',
       '      <span class="session-time">' + esc(relativeTime(session.updatedAt)) + '</span>',
       '    </span>',
       '    <span class="session-title">' + esc(title) + '</span>',
       '    <span class="session-preview">' + esc(preview) + '</span>',
-      badges ? '    <span class="session-foot">' + badges + '</span>' : '',
       '  </span>',
       '  <svg class="session-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>',
       '</button>',
     ].join('')
+  }
+
+  function workspaceGroupHtml(group, offset, filtering) {
+    var collapsed = Boolean(state.collapsedWorkspaces[group.key])
+    var tone = workspaceTone(group.key)
+    var bodyId = 'ws-body-' + hashText(group.key)
+    var matched = group.sessions.length
+    var total = Number(group.total) || matched
+    var narrowed = filtering && matched !== total
+    var countText = narrowed ? matched + '/' + total : String(matched)
+    var countLabel = narrowed ? '匹配 ' + matched + ' 个，共 ' + total + ' 个会话' : total + ' 个会话'
+    var cards = group.sessions.map(function (session, index) {
+      return sessionCard(session, offset + index)
+    }).join('')
+    return [
+      '<section class="workspace-group' + (collapsed ? ' is-collapsed' : '') + '" data-workspace-key="' + esc(group.key) + '" data-tone="' + tone + '">',
+      '  <button type="button" class="workspace-head" data-workspace-toggle="' + esc(group.key) + '" aria-expanded="' + (collapsed ? 'false' : 'true') + '" aria-controls="' + bodyId + '">',
+      '    <span class="workspace-mark" data-tone="' + tone + '" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.4h7a2 2 0 0 1 2 2v6.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7.5Z"/></svg></span>',
+      '    <span class="workspace-headtext">',
+      '      <span class="workspace-name">' + esc(group.name) + '</span>',
+      group.path ? '      <span class="workspace-path" title="' + esc(group.path) + '">' + esc(group.path) + '</span>' : '',
+      '    </span>',
+      '    <span class="workspace-meta">',
+      group.running ? '      <span class="workspace-running"><i></i>' + group.running + ' 运行中</span>' : '',
+      '      <span class="workspace-count" aria-label="' + esc(countLabel) + '">' + esc(countText) + '</span>',
+      '      <svg class="workspace-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
+      '    </span>',
+      '  </button>',
+      '  <div class="workspace-sessions" id="' + bodyId + '"' + (collapsed ? ' hidden' : '') + '>' + cards + '</div>',
+      '</section>',
+    ].join('')
+  }
+
+  function resetWorkspaceCollapse() {
+    if (!Object.keys(state.collapsedWorkspaces).length) return
+    state.collapsedWorkspaces = {}
+    saveStored(STORAGE.collapsedWorkspaces, {})
   }
 
   function skeletonCards(count) {
@@ -704,14 +785,18 @@
     if (!elements.sessionList) return
     var all = state.sessions || []
     var running = all.filter(function (session) { return session.running }).length
+    var allGroups = sessionGroups(all)
+    var totalsByWorkspace = {}
+    allGroups.forEach(function (group) { totalsByWorkspace[group.key] = group.sessions.length })
     elements.countAll.textContent = String(all.length)
     elements.countRunning.textContent = String(running)
     elements.listKicker.textContent = '连接至 ' + ((state.config && state.config.server && state.config.server.name) || '我的电脑')
     elements.runSummary.classList.toggle('has-running', running > 0)
     var summarySpan = elements.runSummary.querySelector('span')
+    var groupSummary = '<b>' + allGroups.length + '</b> 个工作区 · ' + all.length + ' 个会话'
     summarySpan.innerHTML = running > 0
-      ? '<b>' + running + '</b> 个正在运行 · 共 ' + all.length + ' 个会话'
-      : '共 ' + all.length + ' 个会话 · 一切安静'
+      ? '<b>' + running + '</b> 个正在运行 · ' + groupSummary
+      : groupSummary + ' · 一切安静'
     var chips = elements.filterRow.querySelectorAll('.filter-chip')
     for (var c = 0; c < chips.length; c += 1) {
       var active = chips[c].dataset.filter === state.filter
@@ -738,7 +823,15 @@
     } else if (!filtered.length) {
       html = listEmptyHtml('filter')
     } else {
-      html = filtered.map(function (session, index) { return sessionCard(session, index) }).join('')
+      var filtering = Boolean(query) || state.filter === 'running'
+      var groups = sessionGroups(filtered)
+      var offset = 0
+      html = groups.map(function (group) {
+        group.total = totalsByWorkspace[group.key] || group.sessions.length
+        var output = workspaceGroupHtml(group, offset, filtering)
+        offset += group.sessions.length
+        return output
+      }).join('')
     }
     elements.sessionList.innerHTML = html
     if (elements.listScroll) elements.listScroll.scrollTop = scrollTop
@@ -872,7 +965,7 @@
     elements.settingsServerName.textContent = (config.server && config.server.name) || '我的电脑'
     elements.settingsDeviceName.textContent = '此手机 · ' + ((config.device && config.device.name) || '已配对')
     elements.settingsUrl.textContent = config.baseUrl.replace(/^https?:\/\//, '')
-    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.1.1')
+    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.1.2')
     elements.settingsDshVersion.textContent = 'v' + ((config.server && config.server.dshVersion) || '—')
     elements.settingsDeviceId.textContent = (config.device && config.device.name) || '已配对'
     updateConnectionUi()
@@ -912,6 +1005,8 @@
     saveStored(STORAGE.lastServer, lastBase)
     removeStored(STORAGE.config)
     removeStored(STORAGE.sessions)
+    state.collapsedWorkspaces = {}
+    removeStored(STORAGE.collapsedWorkspaces)
     state.sessions = []
     state.sessionsLoaded = false
     state.sessionsError = null
@@ -1460,6 +1555,7 @@
       if (state.config && state.chat.id) loadChat(state.chat.id, { silent: true })
     })
     elements.searchInput.addEventListener('input', function () {
+      if (elements.searchInput.value.trim() && elements.searchInput.value !== state.query) resetWorkspaceCollapse()
       state.query = elements.searchInput.value
       renderList()
     })
@@ -1472,10 +1568,22 @@
     elements.filterRow.addEventListener('click', function (event) {
       var chip = event.target.closest('.filter-chip')
       if (!chip) return
-      state.filter = chip.dataset.filter === 'running' ? 'running' : 'all'
+      var nextFilter = chip.dataset.filter === 'running' ? 'running' : 'all'
+      if (nextFilter === 'running' && state.filter !== 'running') resetWorkspaceCollapse()
+      state.filter = nextFilter
       renderList()
     })
     elements.sessionList.addEventListener('click', function (event) {
+      var workspaceToggle = event.target.closest('[data-workspace-toggle]')
+      if (workspaceToggle) {
+        var key = workspaceToggle.dataset.workspaceToggle || ''
+        if (!key) return
+        if (state.collapsedWorkspaces[key]) delete state.collapsedWorkspaces[key]
+        else state.collapsedWorkspaces[key] = true
+        saveStored(STORAGE.collapsedWorkspaces, state.collapsedWorkspaces)
+        renderList()
+        return
+      }
       var card = event.target.closest('[data-session-id]')
       if (card) {
         if (window.history && window.history.pushState) window.history.pushState({ dshpocket: true }, '', '#/session/' + encodeURIComponent(card.dataset.sessionId))

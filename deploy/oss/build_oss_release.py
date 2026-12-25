@@ -26,6 +26,7 @@ SCREENSHOTS = [
     ("02-sessions.png", "会话列表"),
     ("03-new-session.png", "新对话"),
     ("07-chat-reply.png", "收到 DSH 回复"),
+    ("10-workspaces.png", "按工作区划分会话"),
 ]
 
 
