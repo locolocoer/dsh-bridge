@@ -38,10 +38,10 @@ https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.2.9/DSH-Pocket-iOS
 
 | 文件 | 大小 | SHA-256 |
 |---|---|---|
-| Android APK | 310,251 | `f719d47e4f0f6f0fc206f0c93c3d73d646bbe38e37b051244bffd1955f783290` |
-| iOS 无签名 IPA | 451,434 | `841ed99a90a61999a2db3ac3aff858818993f3e8943a016dd0a3fbeb5a76a08b` |
-| Android ZIP 包装 | 303,883 | `01ed2c2310a930d2e7c4fb177fb993a70d296e3c26d2e597e219ff32cf14547a` |
-| iOS ZIP 包装 | 450,340 | `f3e7318e833ed93e36418b8ec01624aec29f13f331082de4b1e59adcc15d29b7` |
+| Android APK | 310,299 | `5aef6692481286ffcfc5e663d7607d63e6810f7887c0fa484ad77ccaab0c002e` |
+| iOS 无签名 IPA | 451,483 | `2e983ac9030244031e1697dc4aa3fea3a565d87265cdf1465db48333fcd49008` |
+| Android ZIP 包装 | 303,945 | `85d15d3b0fbf22f2e1cb0056ed251feaa0ff6e4b5b2261ae50933035e85b28ef` |
+| iOS ZIP 包装 | 450,394 | `7cf7f4c39c9ba2408fff06063eae8fd2a2f0e7f8fe006274424cf4591f1f134a` |
 
 `software-source.json` 同时提供：
 

@@ -540,7 +540,8 @@ curl.exe -sS -o NUL -w "%{http_code}`n" https://fdx.flyingfry.cc/api/trpc/ping  
 - 用户要求：已归档的会话不要显示。桥接在 `GET /api/sessions` 按 `workspaceRegistry.archivedSessionIds` 过滤已归档会话（`?all=1` 也隐藏），`total` 改为过滤后的可见条数；插件监听 `workspace/session-archived` / `workspace/session-unarchiving` 事件通知手机刷新列表。
 - 后端 `bridge.test.mjs`：**20 checks passed**——新增归档样例与模拟 `workspaceRegistry`，验证默认列表隐藏归档，`all=1` 仍隐藏归档，归档集合变化/取消归档后列表恢复、`total` 同步变化。
 - 其余回归：files 6、uploads 8、approvals 9、questions 8、activity 6、quota 5、models 7、pairing 5、对比度 42/42 通过。
-- Android APK 1.2.9 (versionCode 18) 构建成功：**310,299 字节**，SHA-256 `5AEF6692481286FFCFC5E663D7607D63E6810F7887C0FA484AD77CCAAB0C002E`；iOS Actions 与 OSS 发布待填入。
+- `ios-v1.2.9` 标签的 [Release 构建 run 51939123408](https://github.com/locolocoer/dsh-bridge/actions/runs/51939123408) **成功**并创建 GitHub Release。Android APK 1.2.9 (versionCode 18) 构建成功：**310,299 字节**，SHA-256 `5AEF6692481286FFCFC5E663D7607D63E6810F7887C0FA484AD77CCAAB0C002E`。
+- 官方 [GitHub Release IPA](https://github.com/locolocoer/dsh-bridge/releases/download/ios-v1.2.9/DSH-Pocket-iOS-1.2.9-unsigned.ipa)：**451,483 字节，SHA-256 `2E983AC9030244031E1697DC4AA3FEA3A565D87265CDF1465DB48333FCD49008`**。Bundle `cn.dsh.pocket` **1.2.9 (18)**、arm64、无签名，`verify-ios-ipa.py` 全部通过。OSS 发布待填入。
 - 未覆盖：本轮仍未能运行 Edge 手机视口自动化；归档事件驱动的列表刷新与手机端显示待用户更新重启后确认（单元测试覆盖桥接过滤逻辑，静态代码覆盖刷新监听）。
 
 **1.2.8 验证记录（手机实时执行进度与工具可观测性）**：
