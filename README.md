@@ -30,7 +30,7 @@ GitHub 仓库：<https://github.com/locolocoer/dsh-bridge>
 - iOS 手动下载 ZIP：<https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.2.7/DSH-Pocket-iOS-1.2.7-unsigned.ipa.zip>
 - Android 手动下载 ZIP：<https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.2.7/DSH-Pocket-Android-1.2.7.apk.zip>
 
-`software-source.json` 已在 OSS 上实际发布并通过回读校验（v1.2.7 的 Publish OSS release 见验证记录）：`latestVersion: 1.2.7`、Bundle `cn.dsh.pocket`、`signed: false`、iOS `.ipa.bin` 与 Android `.apk.zip` 哈希全部一致。OSS 默认域名禁止直接下载 `.apk` / `.ipa`，所以对外提供 ZIP 包装；iOS 软件源下载地址指向同字节的 `.ipa.bin`。
+`software-source.json` 已在 OSS 上实际发布并通过回读校验（[Publish OSS release run 51906435486](https://github.com/locolocoer/dsh-bridge/actions/runs/51906435486)）：`latestVersion: 1.2.7`、Bundle `cn.dsh.pocket`、`signed: false`、iOS `.ipa.bin` 与 Android `.apk.zip` 哈希全部一致。OSS 默认域名禁止直接下载 `.apk` / `.ipa`，所以对外提供 ZIP 包装；iOS 软件源下载地址指向同字节的 `.ipa.bin`。
 
 > 这是**第三方软件源 JSON**，不是官方 Apple App Store 安装源。DSH Pocket 没有上架 App Store（`signed:false`、无 App Store Connect 记录）；官方查询 JSON `https://itunes.apple.com/lookup?bundleId=cn.dsh.pocket&country=cn` 当前返回 `resultCount: 0`。导入源后可以用轻松签/全能签/AltStore 等以你的 Apple ID 重签安装。
 
@@ -512,7 +512,8 @@ curl.exe -sS -o NUL -w "%{http_code}`n" https://fdx.flyingfry.cc/api/trpc/ping  
 - 来源标记：桥接发出的手机 prompt `requestId` 统一为 `dshpocket-…`；`observeSessionEvent` 通过 `turn/start` / `user/message`（`source.rpcId` 前缀）/ `turn/end` 维护每会话当前回合来源。手机来源审批/提问进入各自 Map 并一直等待手机作答或取消；本地/未知来源立即交回原桌面应答者，不进入手机队列。
 - 后端测试：`approvals.test.mjs` **9 permission/approval checks passed**（含 requestId 前缀与 turn 来源追踪、手机来源超过旧 20 秒宽限仍只在手机、本地来源只走桌面且手机无待批准、本地 `unavailable` 不回退手机）；`questions.test.mjs` **8 user-question checks passed**（含手机来源超旧宽限仍只留手机、本地来源只走桌面且不进手机队列、本地 `NO_PROVIDER` 不回退手机）；bridge 19、files 6、uploads 8、quota 5、models 7、pairing 5、对比度 42/42 通过。
 - `ios-v1.2.7` 标签的 [Release 构建 run 51906126242](https://github.com/locolocoer/dsh-bridge/actions/runs/51906126242) **成功**并创建 GitHub Release。Android APK 1.2.7 (versionCode 16) 构建成功：**308,215 字节**，SHA-256 `6726BE05EA01B9A51351CC217DCC523E4B74EC1D71AEA8F719DE646B77C443AE`。
-- 官方 [GitHub Release IPA](https://github.com/locolocoer/dsh-bridge/releases/download/ios-v1.2.7/DSH-Pocket-iOS-1.2.7-unsigned.ipa)：**449,395 字节，SHA-256 `AE1492778574CC19A02790EC9F8ADE11E78B603A8C80989E542397691FB35E8A`**。Bundle `cn.dsh.pocket` **1.2.7 (16)**、arm64、无签名，`verify-ios-ipa.py` 全部通过。OSS 发布待填入。
+- 官方 [GitHub Release IPA](https://github.com/locolocoer/dsh-bridge/releases/download/ios-v1.2.7/DSH-Pocket-iOS-1.2.7-unsigned.ipa)：**449,395 字节，SHA-256 `AE1492778574CC19A02790EC9F8ADE11E78B603A8C80989E542397691FB35E8A`**。Bundle `cn.dsh.pocket` **1.2.7 (16)**、arm64、无签名，`verify-ios-ipa.py` 全部通过。
+- **OSS 发布**：`oss-v1.2.7` 标签的 [Publish OSS release run 51906435486](https://github.com/locolocoer/dsh-bridge/actions/runs/51906435486) 全步骤成功（首次 OSS run 因发布树漏带 IPA 被取消，补交 IPA 后重新打标签成功）。本地运行 `deploy/oss/verify_oss_release.py --version 1.2.7`：统一软件源、iOS/Android feeds、ZIP 包装、IPA `.ipa.bin`、图标和 20 张截图全部通过公网回读校验；`software-source.json` 当前 `latestVersion: 1.2.7`、`build: 16`、Android versionCode `16`。
 - 未覆盖：本轮 DSH 沙箱阻止 Node 启动 Edge，未重跑 `permission-flow.mjs`（已改为设置 `bridge.turnOrigins` 后测试手机/本地来源）；来源路由尚待用户在更新并重启后用手机消息与电脑消息真机验证。
 
 **1.2.6 验证记录（手机回答 DSH 提问）**：
