@@ -8,7 +8,7 @@
 
 GitHub 仓库：<https://github.com/locolocoer/dsh-bridge>
 
-- iOS 无签名 IPA：[GitHub Release `ios-v1.2.8`](https://github.com/locolocoer/dsh-bridge/releases/tag/ios-v1.2.8) · [本地副本](dist/DSH-Pocket-iOS-1.2.8-unsigned.ipa)
+- iOS 无签名 IPA：[GitHub Release `ios-v1.2.9`](https://github.com/locolocoer/dsh-bridge/releases/tag/ios-v1.2.9) · [本地副本](dist/DSH-Pocket-iOS-1.2.9-unsigned.ipa)
 - [iOS 打包工作流](https://github.com/locolocoer/dsh-bridge/actions/workflows/ios-unsigned.yml)
 - [FRP 公网远程访问详细指南](deploy/frp/README.md)
 - [OSS 发布说明](deploy/oss/README.md)
@@ -27,10 +27,10 @@ GitHub 仓库：<https://github.com/locolocoer/dsh-bridge>
 - **iOS 最新版元数据 JSON**：<https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/ios-latest.json>
 - **Android 最新版元数据 JSON**：<https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/android-latest.json>
 - 图标：<https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/icon-512.png>
-- iOS 手动下载 ZIP：<https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.2.8/DSH-Pocket-iOS-1.2.8-unsigned.ipa.zip>
-- Android 手动下载 ZIP：<https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.2.8/DSH-Pocket-Android-1.2.8.apk.zip>
+- iOS 手动下载 ZIP：<https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.2.9/DSH-Pocket-iOS-1.2.9-unsigned.ipa.zip>
+- Android 手动下载 ZIP：<https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.2.9/DSH-Pocket-Android-1.2.9.apk.zip>
 
-`software-source.json` 已在 OSS 上实际发布并通过回读校验（[Publish OSS release run 51933014280](https://github.com/locolocoer/dsh-bridge/actions/runs/51933014280)）：`latestVersion: 1.2.8`、Bundle `cn.dsh.pocket`、`signed: false`、iOS `.ipa.bin` 与 Android `.apk.zip` 哈希全部一致。OSS 默认域名禁止直接下载 `.apk` / `.ipa`，所以对外提供 ZIP 包装；iOS 软件源下载地址指向同字节的 `.ipa.bin`。
+`software-source.json` 已在 OSS 上实际发布并通过回读校验（v1.2.9 的 Publish OSS release 见验证记录）：`latestVersion: 1.2.9`、Bundle `cn.dsh.pocket`、`signed: false`、iOS `.ipa.bin` 与 Android `.apk.zip` 哈希全部一致。OSS 默认域名禁止直接下载 `.apk` / `.ipa`，所以对外提供 ZIP 包装；iOS 软件源下载地址指向同字节的 `.ipa.bin`。
 
 > 这是**第三方软件源 JSON**，不是官方 Apple App Store 安装源。DSH Pocket 没有上架 App Store（`signed:false`、无 App Store Connect 记录）；官方查询 JSON `https://itunes.apple.com/lookup?bundleId=cn.dsh.pocket&country=cn` 当前返回 `resultCount: 0`。导入源后可以用轻松签/全能签/AltStore 等以你的 Apple ID 重签安装。
 
@@ -188,6 +188,15 @@ v1.2.4 改为：
 - 需要电脑端与手机 App 更新到 **v1.2.8**；旧桥接不返回 `progress` 时手机回退原来的状态提示
 - 详见 [`docs/ACTIVITY.md`](docs/ACTIVITY.md)
 
+### 已归档会话不再显示（v1.2.9）
+
+- 手机会话列表不再显示在 DSH 中已归档的会话；工作区分组里的会话数量也随之减少
+- 归档状态来自 DSH 权威的 Host 服务 `workspaceRegistry.archivedSessionIds`；桥接在每次 `GET /api/sessions` 时按当前归档集合过滤，**`?all=1` 也不返回已归档会话**（`blank` / `subagent` 仍只在默认列表隐藏）
+- 监听 DSH `workspace/session-archived` 与 `workspace/session-unarchiving` 事件广播 `changed`；手机即使在聊天页也会立即刷新会话列表，列表页轮询/手动刷新继续兜底
+- 取消归档后会话重新出现；归档数据本身不被修改，手机暂不提供归档按钮；已打开的会话详情仍可读取
+- 需要电脑端与手机 App **v1.2.9**（DSH 完全退出重开）
+- 详见 [`docs/ARCHIVED.md`](docs/ARCHIVED.md)
+
 ![DSH Pocket 配对中心](screenshots/00-pair-center.png)
 
 ## 先理解：两种连接方式
@@ -221,7 +230,7 @@ v1.2.4 改为：
 
 <http://127.0.0.1:47822/pair>
 
-> 插件（v1.2.8）已安装并在当前 DSH 桌面版中启用：
+> 插件（v1.2.9）已安装并在当前 DSH 桌面版中启用：
 >
 > - 公网 API：`0.0.0.0:47821`（FRP 的目标）
 > - 本机管理：`127.0.0.1:47822`（配对中心）
@@ -232,7 +241,7 @@ v1.2.4 改为：
 
 **Android（推荐，安装 APK）**
 
-1. 安装 Android 包：可直接用 [`DSH-Pocket-Android-1.2.8.apk`](dist/DSH-Pocket-Android-1.2.8.apk)，或下载 [OSS Android ZIP](https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.2.8/DSH-Pocket-Android-1.2.8.apk.zip) 解压后得到 APK 再安装（系统会提示允许“安装未知应用”）。
+1. 安装 Android 包：可直接用 [`DSH-Pocket-Android-1.2.9.apk`](dist/DSH-Pocket-Android-1.2.9.apk)，或下载 [OSS Android ZIP](https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.2.9/DSH-Pocket-Android-1.2.9.apk.zip) 解压后得到 APK 再安装（系统会提示允许“安装未知应用”）。
 2. 打开 **DSH Pocket**。首次打开会看到“把 DSH 带在身边”。
 3. 在配对中心的“电脑的网络地址”下拉框选择要长期使用的入口：
    - **外网使用（当前已部署）**：选 **公网 · fdx.flyingfry.cc/dsh-pocket**，此时二维码和链接使用 `https://fdx.flyingfry.cc/dsh-pocket`；
@@ -244,7 +253,7 @@ v1.2.4 改为：
 
 **iPhone（原生 App，无签名 IPA 需自行重签）**
 
-1. 获取 iOS 包：下载 [OSS iOS ZIP](https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.2.8/DSH-Pocket-iOS-1.2.8-unsigned.ipa.zip) 解压，或用 [`DSH-Pocket-iOS-1.2.8-unsigned.ipa`](dist/DSH-Pocket-iOS-1.2.8-unsigned.ipa) / [GitHub Release](https://github.com/locolocoer/dsh-bridge/releases/tag/ios-v1.2.8)；也可以直接把 [软件源 JSON](https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/software-source.json) 导入轻松签/全能签/AltStore 后安装（它会下载未签名 IPA 并由工具重签）。
+1. 获取 iOS 包：下载 [OSS iOS ZIP](https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.2.9/DSH-Pocket-iOS-1.2.9-unsigned.ipa.zip) 解压，或用 [`DSH-Pocket-iOS-1.2.9-unsigned.ipa`](dist/DSH-Pocket-iOS-1.2.9-unsigned.ipa) / [GitHub Release](https://github.com/locolocoer/dsh-bridge/releases/tag/ios-v1.2.9)；也可以直接把 [软件源 JSON](https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/software-source.json) 导入轻松签/全能签/AltStore 后安装（它会下载未签名 IPA 并由工具重签）。
 2. **无签名 IPA 不能直接安装**。请用 Sideloadly / AltStore / Xcode 等工具，以你自己的 Apple ID（免费账号约 7 天有效）或开发者证书重签名后安装到 iPhone；支持 TrollStore 等永久签名环境的设备也可直接使用该 IPA。
 3. 打开 **DSH Pocket**，在配对中心选择 **公网 · fdx.flyingfry.cc/dsh-pocket**（外网使用）或局域网地址，点 **App 扫码**；扫不开时手动填地址与配对码，或复制配对链接后在 App 首页点“粘贴配对链接”。iOS 读取剪贴板时请允许“粘贴”；系统询问“本地网络”权限时（局域网配对或访问本地地址时需要）请允许。
 4. 外网配对走的是公网 HTTPS 地址，**不要求手机和电脑在同一 Wi-Fi**。
@@ -305,11 +314,12 @@ v1.2.4 改为：
 - **扫码连接与配对码输入修复（v1.2.5）**：原生配对页新增“扫码连接”，Android（相机 + 随包 ZXing core）与 iOS（AVFoundation 二维码输出）均可扫描电脑配对中心的二维码并自动配对；浏览器/旧 App 隐藏按钮。配对码输入不再在 `input`/输入法 composition 中回写 value，只在 composition 结束或失焦时整理，移除 OTP autofill；修复一次按键出现两个字母。详见 [`docs/PAIRING.md`](docs/PAIRING.md)。
 - **手机回答 DSH 提问（v1.2.6，v1.2.7 来源路由）**：`ask_user_question` 的普通提问按当前回合消息来源路由；手机发送的消息 → 输入框上方出现「DSH 想问你」卡片，支持单选/多选/其他文字、一题或多题批次与提交，手机未答会一直保留；电脑本地消息 → 只在电脑显示，不进手机队列。没有 20 秒宽限/桌面回退。详见 [`docs/QUESTIONS.md`](docs/QUESTIONS.md)。
 - **实时执行进度（v1.2.8）**：运行期间手机显示可展开的工具活动卡片：语义标题、命令/路径/搜索摘要、运行状态与耗时、输出首行及可展开预览；结束后保留折叠的「本轮处理记录」。不显示隐藏推理正文，敏感凭据样式脱敏。详见 [`docs/ACTIVITY.md`](docs/ACTIVITY.md)。
+- **不显示已归档会话（v1.2.9）**：手机列表读取 DSH `workspaceRegistry.archivedSessionIds` 过滤已归档会话，`?all=1` 也不返回；监听归档/取消归档事件即时刷新手机列表，`total` 为过滤后的可见数量。详见 [`docs/ARCHIVED.md`](docs/ARCHIVED.md)。
 - **发消息**：将消息写入真实 DSH `session/prompt`（由 DSH 继续按自己的权限和模型设置执行）；支持排队 / 立即插话；失败时把内容放回输入框；草稿按会话保存在本机。
 - **实时更新**：桥接通过 SSE 通知会话状态和消息变化；SSE 不可用时自动退回轮询。
 - **停止与新建**：停止当前回复、按项目新建会话。
 - **公网（FRP）远程**：当前已部署 `https://fdx.flyingfry.cc/dsh-pocket`（现有 Nginx 路径前缀 → frps 8900 → fnOS frpc → 电脑 47821）；配对中心默认生成公网二维码/深链，支持带路径前缀的公网 URL。`https2http` 模板与重建指南见 [`deploy/frp/`](deploy/frp/)。
-- **OSS 分发与软件源**：v1.2.8 已发布到 `fryappstore/dsh-pocket/`，提供统一 `software-source.json`（第三方 App 源）、`ios-latest.json`、`android-latest.json`、iOS `.ipa.bin` / ZIP、Android `.apk.zip`、图标与截图。
+- **OSS 分发与软件源**：v1.2.9 已发布到 `fryappstore/dsh-pocket/`，提供统一 `software-source.json`（第三方 App 源）、`ios-latest.json`、`android-latest.json`、iOS `.ipa.bin` / ZIP、Android `.apk.zip`、图标与截图。
 - **双监听安全隔离**：公网端口 47821 没有管理路由；管理端口 47822 只监听本机回环，并校验回环 Host、写操作要求 `X-DSHP-Admin`、无 CORS。
 - **配对与令牌**：10 分钟一次性配对码、每设备独立令牌（仅存哈希）、可随时撤销设备；管理写请求拒绝跨站与 DNS rebinding Host。
 - **双形态手机端**：Android APK（原生 WebView 外壳 + 深链 + 硬件返回/剪贴板桥）与 iOS 原生 WKWebView 客户端、手机浏览器版。
@@ -346,12 +356,13 @@ v1.2.4 改为：
 | [`docs/PAIRING.md`](docs/PAIRING.md) | 扫码连接（Android/iOS 原生相机与 ZXing/AVFoundation）和配对码“一键两字母”输入修复 |
 | [`docs/QUESTIONS.md`](docs/QUESTIONS.md) | 手机回答 `ask_user_question` 提问：界面、`user-questions/request` 链路、答案校验、API、按来源路由与限制 |
 | [`docs/ACTIVITY.md`](docs/ACTIVITY.md) | 手机实时执行进度：工具活动卡片、标题/输入/输出摘要、`progress` 数据模型、脱敏、限制与测试 |
+| [`docs/ARCHIVED.md`](docs/ARCHIVED.md) | 已归档会话过滤：`workspaceRegistry.archivedSessionIds` 数据来源、列表/`all=1` 行为、实时刷新事件与范围 |
 | [`plugin/src/files.js`](plugin/src/files.js) | 本地文件引用解析、类型识别、MIME、256 MB 限制 |
 | [`tools/check-contrast.mjs`](tools/check-contrast.mjs) | 从 CSS token 实测 42 组浅/深色文字对比度，低于 4.5:1 时失败退出 |
 | [`tools/hig-audit.mjs`](tools/hig-audit.mjs) | HIG 移动视口审计：缩放、字号、44×44 触控、可访问名称、主题切换/持久化/跟随系统 |
 | [`tools/set-public-url.ps1`](tools/set-public-url.ps1) | 把公网 HTTPS 地址写入桥接的 `public-url.txt`，刷新配对中心即可生成公网二维码 |
-| [`dist/DSH-Pocket-Android-1.2.8.apk`](dist/DSH-Pocket-Android-1.2.8.apk) | 可直接安装的 Android 1.2.8 发布包（已签名） |
-| [`dist/DSH-Pocket-iOS-1.2.8-unsigned.ipa`](dist/DSH-Pocket-iOS-1.2.8-unsigned.ipa) | iOS 1.2.8 无签名 IPA（arm64，由 GitHub Actions 构建） |
+| [`dist/DSH-Pocket-Android-1.2.9.apk`](dist/DSH-Pocket-Android-1.2.9.apk) | 可直接安装的 Android 1.2.9 发布包（已签名） |
+| [`dist/DSH-Pocket-iOS-1.2.9-unsigned.ipa`](dist/DSH-Pocket-iOS-1.2.9-unsigned.ipa) | iOS 1.2.9 无签名 IPA（arm64，由 GitHub Actions 构建） |
 | [`tools/workspace-flow.mjs`](tools/workspace-flow.mjs) | 按工作区分组的移动视口流程测试：分组数据对照 API、折叠持久化、搜索/运行中筛选、无 JS/控制台错误 |
 | [`ios/`](ios/) | iOS 原生工程源：`project.yml`（XcodeGen）、Swift 代码、Info.plist、AppIcon、共享手机界面 |
 | [`.github/workflows/ios-unsigned.yml`](.github/workflows/ios-unsigned.yml) | GitHub Actions：macOS 上编译、打包、上传无签名 IPA，打 `ios-v*` 标签时创建 Release |
@@ -361,7 +372,7 @@ v1.2.4 改为：
 | [`plugin/src/normalize.js`](plugin/src/normalize.js) | 把 DSH 原始事件转成手机端安全的用户/助手消息模型 |
 | [`plugin/public/`](plugin/public/) | 手机 Web 界面（`index.html` / `app.js` / `styles.css` / `markdown.js`）和配对中心 |
 | [`android/`](android/) | Android 工程（纯 Android SDK，无第三方运行时依赖） |
-| [`tools/tests/bridge.test.mjs`](tools/tests/bridge.test.mjs) | 19 项桥接 API/安全集成检查（不需要 DSH 在运行） |
+| [`tools/tests/bridge.test.mjs`](tools/tests/bridge.test.mjs) | 20 项桥接 API/安全集成检查（不需要 DSH 在运行）；含已归档会话过滤、归档状态变化与取消归档恢复 |
 | [`tools/tests/files.test.mjs`](tools/tests/files.test.mjs) | 文件引用解析、会话授权、401/403/404、字节完整性、响应头和穿越拦截（6 项） |
 | [`tools/tests/uploads.test.mjs`](tools/tests/uploads.test.mjs) | 流式上传、receipt 发送、附件展示/签名 URL/读取授权、normalizer 保留附件元数据（8 项） |
 | [`tools/tests/approvals.test.mjs`](tools/tests/approvals.test.mjs) | 权限预设切换、完全权限确认门槛、审批列表/鉴权、手机允许/拒绝、手机 requestId 前缀与回合来源追踪、手机来源超旧宽限仍只留手机且桌面应答者调用 0 次、本地来源直走桌面且不进手机队列、本地桌面不可用不回退手机、取消/子代理清理（9 项） |
@@ -450,7 +461,7 @@ node tools/tests/questions.test.mjs
 node tools/tests/activity.test.mjs
 ```
 
-应分别输出 `19 checks passed`、`6 file access checks passed`、`8 upload/attachment checks passed`、`9 permission/approval checks passed`、`5 quota checks passed`、`7 model selection checks passed`、`5 pairing/scanner checks passed` 与 `8 user-question checks passed`、`6 activity/progress checks passed`。前者覆盖双端口分离、公网端口无管理路由、回环管理端口、Host rebinding、CORS、公网 URL 与 `public-url.txt`、一次性配对、令牌撤销、历史分页、消息发送（phone requestId 带 `dshpocket-` 前缀）、取消、新会话和 SSE；文件测试覆盖引用解析、锚点、授权范围、401/403/404、字节完整性、安全响应头与穿越拦截；上传测试覆盖流式字节、图片 MIME、体积上限、receipt → prompt 内容块解析、附件签名 URL/授权读取与 normalizer 元数据；审批测试覆盖权限预设切换、完全权限确认门槛、审批列表/鉴权、手机允许/拒绝、手机 requestId 前缀与 turn 来源追踪、手机来源超旧宽限仍只留手机且桌面应答者不调用、本地来源直走桌面且手机无待审批、本地不可用不回退手机、取消/子代理清理；额度测试覆盖鉴权/特性标志、钱包/资料/链接脱敏、余额失败、未登录/过期与账号服务缺失 503；模型测试覆盖目录分组/推理元数据/默认值与失败项脱敏、模型与推理等级切换调用、未知模型/不支持等级 400、模型服务缺失 503 以及摘要 `modelSelection` 清洗；配对测试检查输入框 OTP/大写属性移除、input 不回写、composition/blur 整理、原生扫码桥接和两端相机权限/解码实现文件；提问测试覆盖端点鉴权/特性、单选多选/custom/跳过、非法回答 400 且保持待答、手机来源超旧宽限仍保留手机且不调用桌面、本地来源直走桌面且不进手机队列、本地 NO_PROVIDER 不回退、abort 与子代理/intent 不泄漏手机待答；进度测试覆盖工具语义标题/输入摘要/耗时/输出预览、ANSI 与凭据脱敏、隐藏推理不泄漏、apply_patch 摘要、失败与超长截断、新回合重置、40 条上限与 thinking 回退。
+应分别输出 `20 checks passed`、`6 file access checks passed`、`8 upload/attachment checks passed`、`9 permission/approval checks passed`、`5 quota checks passed`、`7 model selection checks passed`、`5 pairing/scanner checks passed` 与 `8 user-question checks passed`、`6 activity/progress checks passed`。前者覆盖双端口分离、公网端口无管理路由、回环管理端口、Host rebinding、CORS、公网 URL 与 `public-url.txt`、一次性配对、令牌撤销、历史分页、消息发送（phone requestId 带 `dshpocket-` 前缀）、取消、新会话和 SSE、已归档会话在默认与 `all=1` 列表中隐藏、归档集合变化即时生效与取消归档恢复；文件测试覆盖引用解析、锚点、授权范围、401/403/404、字节完整性、安全响应头与穿越拦截；上传测试覆盖流式字节、图片 MIME、体积上限、receipt → prompt 内容块解析、附件签名 URL/授权读取与 normalizer 元数据；审批测试覆盖权限预设切换、完全权限确认门槛、审批列表/鉴权、手机允许/拒绝、手机 requestId 前缀与 turn 来源追踪、手机来源超旧宽限仍只留手机且桌面应答者不调用、本地来源直走桌面且手机无待审批、本地不可用不回退手机、取消/子代理清理；额度测试覆盖鉴权/特性标志、钱包/资料/链接脱敏、余额失败、未登录/过期与账号服务缺失 503；模型测试覆盖目录分组/推理元数据/默认值与失败项脱敏、模型与推理等级切换调用、未知模型/不支持等级 400、模型服务缺失 503 以及摘要 `modelSelection` 清洗；配对测试检查输入框 OTP/大写属性移除、input 不回写、composition/blur 整理、原生扫码桥接和两端相机权限/解码实现文件；提问测试覆盖端点鉴权/特性、单选多选/custom/跳过、非法回答 400 且保持待答、手机来源超旧宽限仍保留手机且不调用桌面、本地来源直走桌面且不进手机队列、本地 NO_PROVIDER 不回退、abort 与子代理/intent 不泄漏手机待答；进度测试覆盖工具语义标题/输入摘要/耗时/输出预览、ANSI 与凭据脱敏、隐藏推理不泄漏、apply_patch 摘要、失败与超长截断、新回合重置、40 条上限与 thinking 回退。
 
 ### 手机 Web 端到端（真实 DSH；会调用模型并创建测试会话）
 
@@ -500,7 +511,7 @@ node tools/model-flow.mjs
 
 ```powershell
 curl.exe -sS https://fdx.flyingfry.cc/dsh-pocket/api/health
-# 200 {"ok":true,"version":"1.2.8","remoteAccess":true,...}
+# 200 {"ok":true,"version":"1.2.9","remoteAccess":true,...}
 curl.exe -sS -o NUL -w "%{http_code}`n" https://fdx.flyingfry.cc/dsh-pocket/pair             # 404
 curl.exe -sS -o NUL -w "%{http_code}`n" https://fdx.flyingfry.cc/dsh-pocket/api/admin/info   # 404
 curl.exe -sS -o NUL -w "%{http_code}`n" https://fdx.flyingfry.cc/dsh-pocket/m/               # 200
@@ -521,8 +532,16 @@ curl.exe -sS -o NUL -w "%{http_code}`n" https://fdx.flyingfry.cc/api/trpc/ping  
 2. `sh ios/sync-web.sh` 同步共享手机界面；
 3. `brew install xcodegen` 并用 `project.yml` 生成 Xcode 工程；
 4. 在 `macos-15`（Xcode 16.4）上用 `xcodebuild -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO` 构建 arm64 `.app`；
-5. 断言没有 `_CodeSignature`，打包为 `dist/DSH-Pocket-iOS-1.2.8-unsigned.ipa`，用 `actions/upload-artifact@v4` 上传 artifact `DSH-Pocket-iOS-unsigned`；
+5. 断言没有 `_CodeSignature`，打包为 `dist/DSH-Pocket-iOS-1.2.9-unsigned.ipa`，用 `actions/upload-artifact@v4` 上传 artifact `DSH-Pocket-iOS-unsigned`；
 6. 推送 `ios-v*` 标签时用 `gh release create` 把 IPA 挂到 GitHub Release。
+
+**1.2.9 验证记录（已归档会话不再显示）**：
+
+- 用户要求：已归档的会话不要显示。桥接在 `GET /api/sessions` 按 `workspaceRegistry.archivedSessionIds` 过滤已归档会话（`?all=1` 也隐藏），`total` 改为过滤后的可见条数；插件监听 `workspace/session-archived` / `workspace/session-unarchiving` 事件通知手机刷新列表。
+- 后端 `bridge.test.mjs`：**20 checks passed**——新增归档样例与模拟 `workspaceRegistry`，验证默认列表隐藏归档，`all=1` 仍隐藏归档，归档集合变化/取消归档后列表恢复、`total` 同步变化。
+- 其余回归：files 6、uploads 8、approvals 9、questions 8、activity 6、quota 5、models 7、pairing 5、对比度 42/42 通过。
+- Android APK 1.2.9 (versionCode 18) 构建成功：**310,299 字节**，SHA-256 `5AEF6692481286FFCFC5E663D7607D63E6810F7887C0FA484AD77CCAAB0C002E`；iOS Actions 与 OSS 发布待填入。
+- 未覆盖：本轮仍未能运行 Edge 手机视口自动化；归档事件驱动的列表刷新与手机端显示待用户更新重启后确认（单元测试覆盖桥接过滤逻辑，静态代码覆盖刷新监听）。
 
 **1.2.8 验证记录（手机实时执行进度与工具可观测性）**：
 
@@ -631,7 +650,7 @@ curl.exe -sS -o NUL -w "%{http_code}`n" https://fdx.flyingfry.cc/api/trpc/ping  
 本地校验 IPA：
 
 ```powershell
-python tools/verify-ios-ipa.py dist/DSH-Pocket-iOS-1.2.8-unsigned.ipa
+python tools/verify-ios-ipa.py dist/DSH-Pocket-iOS-1.2.9-unsigned.ipa
 ```
 
 ### 重新构建 APK
@@ -652,7 +671,7 @@ keytool -genkeypair -keystore android\dsh-pocket-release.jks -alias dsh-pocket ^
 
 iOS 不依赖任何签名证书即可构建和产出无签名 IPA；不需要配置 Apple Developer Secrets。
 
-APK 内容：应用 ID `cn.dsh.pocket`，版本 `1.2.8` (17)，`minSdk 26`，`targetSdk 34`，申请 `INTERNET`、`ACCESS_NETWORK_STATE` 与仅用于扫码配对的 `CAMERA`。相机硬件标记为非必需；`QrScanActivity` 不导出。APK 的 Web 资源由 Gradle `syncWebAssets` 任务从 `plugin/public` 同步（只打包 `index.html`、`app.js`、`styles.css`、`markdown.js`、`icon.svg`、`manifest.webmanifest`），不会把配对中心的管理页面打包进手机；另打包 Apache-2.0 的 ZXing core 3.5.3 jar。
+APK 内容：应用 ID `cn.dsh.pocket`，版本 `1.2.9` (18)，`minSdk 26`，`targetSdk 34`，申请 `INTERNET`、`ACCESS_NETWORK_STATE` 与仅用于扫码配对的 `CAMERA`。相机硬件标记为非必需；`QrScanActivity` 不导出。APK 的 Web 资源由 Gradle `syncWebAssets` 任务从 `plugin/public` 同步（只打包 `index.html`、`app.js`、`styles.css`、`markdown.js`、`icon.svg`、`manifest.webmanifest`），不会把配对中心的管理页面打包进手机；另打包 Apache-2.0 的 ZXing core 3.5.3 jar。
 
 ### 安装后的桥接插件
 

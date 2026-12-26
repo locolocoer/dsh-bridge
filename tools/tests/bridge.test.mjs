@@ -35,6 +35,7 @@ const fakeController = {
         { sessionId: 'sess-2', updatedAt: 8000, running: false, blank: false, agentAvailable: false, cwd: '/home/me/site', projections: { kind: 'cached', asOfSeq: 3, values: { title: '周报草稿' } } },
         { sessionId: 'child', updatedAt: 7000, running: false, blank: false, agentAvailable: false, cwd: '/home/me/site', origin: 'subagent', projections: { values: { title: 'subagent child' } } },
         { sessionId: 'blank', updatedAt: 6000, running: false, blank: true, agentAvailable: false, cwd: '/home/me/site', projections: { values: {} } },
+        { sessionId: 'archived-1', updatedAt: 7500, running: false, blank: false, agentAvailable: false, cwd: '/home/me/old', projections: { values: { title: '已归档的旧会话' } } },
       ],
     }
   },
@@ -65,8 +66,10 @@ const fakeController = {
   },
 }
 
+const fakeWorkspaceRegistry = { archivedSessionIds: ['archived-1'] }
 const bridge = new Bridge({
   controller: fakeController,
+  workspaceRegistry: fakeWorkspaceRegistry,
   config: { port: 0, adminPort: 0, stateDir: tmp, serverName: 'Test Workstation', host: '127.0.0.1' },
   rootDir: path.join(root, 'plugin'),
   version: '1.0.0-test',
@@ -278,16 +281,32 @@ try {
     assert.equal(body.features.send, true)
   })
 
-  await test('list hides blanks and subagents and maps titles', async () => {
+  await test('list hides archived sessions, blanks and subagents and maps titles', async () => {
     const { response, body } = await json('/api/sessions', { headers })
     assert.equal(response.status, 200)
-    assert.equal(body.total, 4)
+    assert.equal(body.total, 2)
     assert.deepEqual(body.sessions.map((item) => item.id), ['sess-1', 'sess-2'])
     assert.equal(body.sessions[0].title, '移动端会话实验')
     assert.equal(body.sessions[0].workspace, 'demo-app')
     assert.equal(body.sessions[1].workspace, 'site')
     const all = await json('/api/sessions?all=1', { headers })
     assert.equal(all.body.sessions.length, 4)
+    assert.equal(all.body.total, 4)
+    assert.ok(!all.body.sessions.some((item) => item.id === 'archived-1'))
+  })
+
+  await test('list reflects archive changes immediately and unarchiving restores the session', async () => {
+    fakeWorkspaceRegistry.archivedSessionIds = ['archived-1', 'sess-2']
+    let body = (await json('/api/sessions', { headers })).body
+    assert.deepEqual(body.sessions.map((item) => item.id), ['sess-1'])
+    assert.equal(body.total, 1)
+    let all = (await json('/api/sessions?all=1', { headers })).body
+    assert.ok(!all.sessions.some((item) => item.id === 'sess-2' || item.id === 'archived-1'))
+    assert.equal(all.total, 3)
+    fakeWorkspaceRegistry.archivedSessionIds = ['archived-1']
+    body = (await json('/api/sessions', { headers })).body
+    assert.deepEqual(body.sessions.map((item) => item.id), ['sess-1', 'sess-2'])
+    assert.equal(body.total, 2)
   })
 
   await test('detail normalizes messages, hides reasoning, and exposes a tool progress timeline', async () => {

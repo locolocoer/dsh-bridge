@@ -366,6 +366,7 @@ export class Bridge {
     this.permissionPresets = options.permissionPresets || (typeof this.ctx?.get === 'function' ? this.ctx.get('permissionPresets') : null) || this.ctx?.permissionPresets || null
     this.deepseekAccount = options.deepseekAccount || (typeof this.ctx?.get === 'function' ? this.ctx.get('deepseekAccount') : null) || this.ctx?.deepseekAccount || null
     this.modelController = options.modelController || (typeof this.ctx?.get === 'function' ? this.ctx.get('modelController') : null) || this.ctx?.modelController || null
+    this.workspaceRegistry = options.workspaceRegistry || (typeof this.ctx?.get === 'function' ? this.ctx.get('workspaceRegistry') : null) || this.ctx?.workspaceRegistry || null
     this.maxUploadBytes = Number.isFinite(options.maxUploadBytes) && options.maxUploadBytes > 0 ? options.maxUploadBytes : MAX_UPLOAD_BYTES
     this.maxImageUploadBytes = Number.isFinite(options.maxImageUploadBytes) && options.maxImageUploadBytes > 0 ? options.maxImageUploadBytes : MAX_IMAGE_UPLOAD_BYTES
 
@@ -386,7 +387,7 @@ export class Bridge {
 
     this.packageDir = options.rootDir || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
     this.publicDir = path.join(this.packageDir, 'public')
-    this.version = options.version || '1.2.8'
+    this.version = options.version || '1.2.9'
     this.dshVersion = options.dshVersion || 'unknown'
     this.startedAt = Date.now()
     this.server = null
@@ -1074,6 +1075,17 @@ export class Bridge {
     return items
   }
 
+  archivedSessionIdSet() {
+    const archived = new Set()
+    try {
+      const ids = this.workspaceRegistry && this.workspaceRegistry.archivedSessionIds
+      if (ids && typeof ids[Symbol.iterator] === 'function') {
+        for (const id of ids) archived.add(String(id))
+      }
+    } catch {}
+    return archived
+  }
+
   async handleApi(req, res, url, pathname, method, device) {
     if (pathname === '/api/me') {
       if (method !== 'GET') return sendJson(res, 405, { error: 'method_not_allowed' })
@@ -1091,13 +1103,14 @@ export class Bridge {
         try {
           const raw = await this.listRawSessions(this.signalFor(this.config.readTimeoutMs))
           const includeAll = url.searchParams.get('all') === '1'
-          const visible = raw.filter((summary) => includeAll || (!summary.blank && summary.origin !== 'subagent'))
+          const archived = this.archivedSessionIdSet()
+          const visible = raw.filter((summary) => !archived.has(String(summary.sessionId)) && (includeAll || (!summary.blank && summary.origin !== 'subagent')))
           const sessions = visible
             .map((summary) => summaryView(summary, this.store.getPreview(String(summary.sessionId))))
             .sort((a, b) => b.updatedAt - a.updatedAt)
             .slice(0, 400)
           this.queuePreviewPrefetch(visible)
-          sendJson(res, 200, { sessions, total: raw.length, generatedAt: Date.now() })
+          sendJson(res, 200, { sessions, total: visible.length, generatedAt: Date.now() })
         } catch (error) {
           if (errorCode(error) === 'gateway/cancelled' || error?.name === 'TimeoutError' || error?.name === 'AbortError') {
             sendJson(res, 504, { error: 'timeout', message: '读取会话列表超时，请稍后重试' })

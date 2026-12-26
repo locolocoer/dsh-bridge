@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { createBridge } from './src/bridge.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-let packageVersion = '1.2.8'
+let packageVersion = '1.2.9'
 try {
   packageVersion = JSON.parse(fs.readFileSync(path.join(here, 'package.json'), 'utf8')).version || packageVersion
 } catch {}
@@ -79,6 +79,8 @@ export function apply(ctx, config = {}) {
         if (!current) return next()
         return current.handleUserQuestionsRequest(request, next)
       }, { prepend: true }),
+      ctx.on('workspace/session-archived', () => notify('*', 'sessions-archived')),
+      ctx.on('workspace/session-unarchiving', () => notify('*', 'sessions-unarchiving')),
     ]
 
     return () => {
