@@ -52,6 +52,8 @@ await test('Android voice input uses the system RecognizerIntent and returns the
   assert.match(java, /RecognizerIntent\.EXTRA_LANGUAGE_MODEL, RecognizerIntent\.LANGUAGE_MODEL_FREE_FORM/)
   assert.match(java, /RecognizerIntent\.EXTRA_RESULTS/)
   assert.match(java, /getStringArrayListExtra\(RecognizerIntent\.EXTRA_RESULTS\)/)
+  assert.match(java, /Build\.VERSION\.SDK_INT >= 33/)
+  assert.match(java, /RecognizerIntent\.EXTRA_ENABLE_FORMATTING, RecognizerIntent\.FORMATTING_OPTIMIZE_QUALITY/)
   assert.match(java, /public String startVoiceInput\(\)/)
   assert.match(java, /startActivityForResult\(intent, VOICE_INPUT_REQUEST_CODE\)/)
   assert.match(java, /latch\.await\(180, TimeUnit\.SECONDS\)/)
@@ -71,6 +73,7 @@ await test('iOS native sheet uses Speech + AVAudioEngine and reports partial/fin
   assert.match(swift, /requestRecordPermission/)
   assert.match(swift, /SFSpeechAudioBufferRecognitionRequest\(\)/)
   assert.match(swift, /shouldReportPartialResults = true/)
+  assert.match(swift, /if #available\(iOS 16\.0, \*\) \{\s+request\.addsPunctuation = true\s+\}/)
   assert.match(swift, /installTap\(onBus: 0/)
   assert.match(swift, /result\.bestTranscription\.formattedString/)
   assert.match(swift, /result\.isFinal/)
@@ -81,6 +84,32 @@ await test('iOS native sheet uses Speech + AVAudioEngine and reports partial/fin
   assert.match(view, /case "startVoiceInput":/)
   assert.match(view, /let voice = VoiceInputViewController\(\)/)
   assert.match(view, /voice\.onResult = \{ \[weak self\] value in/)
+})
+
+await test('raw Chinese transcripts get conservative commas and a sentence ending only when no punctuation exists', async () => {
+  const app = read('plugin/public/app.js')
+  const start = app.indexOf('  function autoPunctuateVoiceText(raw) {')
+  assert.ok(start >= 0)
+  const open = app.indexOf('{', start)
+  let depth = 0
+  let end = -1
+  for (let index = open; index < app.length; index += 1) {
+    if (app[index] === '{') depth += 1
+    else if (app[index] === '}') {
+      depth -= 1
+      if (depth === 0) { end = index + 1; break }
+    }
+  }
+  assert.ok(end > open)
+  const autoPunctuate = new Function('return (' + app.slice(start, end).trim() + ')')()
+  assert.equal(autoPunctuate('我想去北京但是明天要下雨'), '我想去北京，但是明天要下雨。')
+  assert.equal(autoPunctuate('因为下雨所以我不去了'), '因为下雨，所以我不去了。')
+  assert.equal(autoPunctuate('今天天气怎么样'), '今天天气怎么样？')
+  assert.equal(autoPunctuate('我已经有逗号，不要再处理。'), '我已经有逗号，不要再处理。')
+  assert.equal(autoPunctuate('打开 https://example.com/path'), '打开 https://example.com/path')
+  assert.equal(autoPunctuate('hello world'), 'hello world')
+  assert.equal(autoPunctuate('另外明天上午九点有一个会议'), '另外明天上午九点有一个会议。')
+  assert.match(app, /var value = autoPunctuateVoiceText\(String\(text == null \? '' : text\)\)/)
 })
 
 console.log(`\n${passed} voice input checks passed`)

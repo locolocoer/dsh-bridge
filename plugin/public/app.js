@@ -1310,7 +1310,7 @@
   function openModelSheet() {
     if (!state.config || !state.chat.id) return
     if (!supportsModels()) {
-      showToast('电脑端 DSH 需要重启并更新到 v1.2.10 后才能切换模型。')
+      showToast('电脑端 DSH 需要重启并更新到 v1.2.11 后才能切换模型。')
       return
     }
     openSheet('model')
@@ -1319,7 +1319,7 @@
   function openEffortSheet() {
     if (!state.config || !state.chat.id) return
     if (!supportsModels()) {
-      showToast('电脑端 DSH 需要重启并更新到 v1.2.10 后才能切换推理等级。')
+      showToast('电脑端 DSH 需要重启并更新到 v1.2.11 后才能切换推理等级。')
       return
     }
     var info = selectedModelForChat()
@@ -1450,7 +1450,7 @@
     if (!supported) {
       elements.quotaAccountName.textContent = '额度'
       elements.quotaAccountMeta.textContent = '需要重启并更新 DSH'
-      elements.quotaNote.textContent = '电脑端 DSH 需要完全退出并重新打开到 v1.2.10 后才能读取账号额度。'
+      elements.quotaNote.textContent = '电脑端 DSH 需要完全退出并重新打开到 v1.2.11 后才能读取账号额度。'
       return
     }
     if (!q.data) {
@@ -1530,7 +1530,7 @@
     elements.settingsServerName.textContent = (config.server && config.server.name) || '我的电脑'
     elements.settingsDeviceName.textContent = '此手机 · ' + ((config.device && config.device.name) || '已配对')
     elements.settingsUrl.textContent = config.baseUrl.replace(/^https?:\/\//, '')
-    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.2.10')
+    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.2.11')
     elements.settingsDshVersion.textContent = 'v' + ((config.server && config.server.dshVersion) || '—')
     elements.settingsDeviceId.textContent = (config.device && config.device.name) || '已配对'
     updateThemeControl()
@@ -3145,8 +3145,29 @@
     }
   }
 
+  function autoPunctuateVoiceText(raw) {
+    var text = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim()
+    if (!text || !/[\u3400-\u9fff]/.test(text)) return text
+    // Native punctuation is preferred (iOS addsPunctuation / Android
+    // EXTRA_ENABLE_FORMATTING). Some recognizers return raw Chinese text with
+    // no punctuation at all; add conservative commas before common discourse
+    // connectors and a sentence-ending mark in that single case.
+    if (/[,，。.!！?？;；:：、]/.test(text)) return text
+    var connectors = ['也就是说', '换句话说', '总的来说', '但是', '不过', '可是', '然而', '然后', '所以', '因此', '因为', '由于', '另外', '此外', '还有', '而且', '并且', '或者', '否则', '如果', '要是', '虽然', '尽管', '只要', '只有', '无论', '不管', '即使', '哪怕', '既然', '比如', '例如', '同时', '于是', '结果', '最后', '首先', '其次', '尤其是', '特别是']
+    var pattern = new RegExp('(' + connectors.join('|') + ')', 'g')
+    text = text.replace(pattern, function (word, _group, offset, full) {
+      if (!offset) return word
+      if (/[，。,.!！?？；;：:、\s]/.test(full.charAt(offset - 1))) return word
+      return '，' + word
+    })
+    if (!/[。.!！?？]$/.test(text)) {
+      text += /(吗|嘛|呢|么|为什么|怎么|怎么样|什么|哪里|哪个|谁|是不是|能不能|可不可以|有没有)$/.test(text) ? '？' : '。'
+    }
+    return text
+  }
+
   function insertVoiceTranscript(text, base) {
-    var value = String(text == null ? '' : text).replace(/\s+/g, ' ').trim()
+    var value = autoPunctuateVoiceText(String(text == null ? '' : text))
     if (!value) {
       showToast('未识别到语音，请再试一次。')
       return

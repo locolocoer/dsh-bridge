@@ -121,7 +121,7 @@ public class MainActivity extends Activity {
         settings.setAllowContentAccess(false);
         settings.setAllowFileAccessFromFileURLs(true);
         settings.setAllowUniversalAccessFromFileURLs(true);
-        settings.setUserAgentString(settings.getUserAgentString() + " DSHPocketAndroid/1.2.10");
+        settings.setUserAgentString(settings.getUserAgentString() + " DSHPocketAndroid/1.2.11");
 
         target.addJavascriptInterface(new Bridge(), BRIDGE_NAME);
         target.setWebViewClient(new AppWebViewClient());
@@ -420,6 +420,9 @@ public class MainActivity extends Activity {
                     intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, language);
                     intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "说出你要发送的内容");
                     intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        intent.putExtra(RecognizerIntent.EXTRA_ENABLE_FORMATTING, RecognizerIntent.FORMATTING_OPTIMIZE_QUALITY);
+                    }
                     startActivityForResult(intent, VOICE_INPUT_REQUEST_CODE);
                 } catch (ActivityNotFoundException error) {
                     pendingVoiceLatch = null;

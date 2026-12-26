@@ -2,6 +2,20 @@
 
 v1.2.10 在对话输入框旁新增麦克风按钮。点一下开始说话，识别结果会**填入输入框**（不会自动发送），你可以继续编辑后再点发送。
 
+> v1.2.11：修复语音转写没有逗号等标点的问题。iOS 16+ 开启系统 `addsPunctuation`，Android 13+ 请求 `EXTRA_ENABLE_FORMATTING`（优先质量）；若识别的中文结果仍完全没有标点，网页层会做保守兜底补逗号与句末标点。
+
+## 标点处理（v1.2.11）
+
+优先使用系统语音服务的原生标点，不用自己猜：
+
+- **iOS 16+**：`SFSpeechRecognitionRequest.addsPunctuation = true`，Apple Speech 会在结果中加入句号、问号与句内逗号（iOS 15 没有该 API，会走下面的兜底）
+- **Android 13+ (API 33+)**：`RecognizerIntent.EXTRA_ENABLE_FORMATTING = RecognizerIntent.FORMATTING_OPTIMIZE_QUALITY`。按 Android 文档，开启后 `EXTRA_RESULTS` 中每个结果列表的前两条依次是「格式化文本」「原始文本」，当前取第一条即带标点的格式化结果（具体效果取决于手机语音识别实现）
+- **网页层兜底**（仅当结果里**完全没有任何标点**且包含中文时）：
+  - 在常见连接词前补逗号：`但是、不过、然后、所以、因为、另外、而且、如果、虽然、比如、例如、同时、于是、最后、首先、尤其是…`（位于开头或前面已是空白/标点时跳过）
+  - 句末补 `。`；若以 `吗/呢/为什么/怎么/怎么样/什么/哪里/谁/是不是/能不能/有没有` 等结尾则补 `？`
+  - 已有任意 `，。！？；：、,.!?;:` 的结果原样返回；英文/URL/代码文本（不含中文，或本身含 `.`/`:` 等）不会被改
+  - 这是启发式兜底，可能把个别词误当连接词或补出的标点不完全符合语义；识别结果填入输入框后仍可手工修改
+
 ## 按钮与交互
 
 - 位于输入框与发送按钮之间，样式与附件按钮一致（44×44 圆形热区）；不支持语音的旧 App / 浏览器里按钮隐藏
@@ -52,10 +66,11 @@ v1.2.10 在对话输入框旁新增麦克风按钮。点一下开始说话，识
 
 ## 验证
 
-- `tools/tests/voice.test.mjs`：**5 voice input checks passed**
+- `tools/tests/voice.test.mjs`：**6 voice input checks passed**
   - 输入框旁隐藏的语音按钮、麦克风图标、监听样式与状态 footer
   - Web 层：原生桥优先、浏览器 SpeechRecognition 回退、插入到草稿、错误提示与监听状态
   - Android：`RecognizerIntent.ACTION_RECOGNIZE_SPEECH`、`EXTRA_RESULTS`、`startVoiceInput` 桥接、180 秒等待、不新增 `RECORD_AUDIO` 权限
   - iOS：两个权限说明 key、Speech 授权、麦克风权限、`AVAudioEngine.installTap`、部分/最终结果、`onResult` 回调、`PocketViewController` 桥接与页面 case
+  - 标点：iOS `addsPunctuation`（iOS 16+）、Android `EXTRA_ENABLE_FORMATTING` + 质量策略（API 33+）；从未加标点的中文转写动态提取并验证兜底函数（连接词前逗号、问句问号、已有标点/英文/URL 不改）
 - Android APK v1.2.10 (versionCode 19) 编译打包成功；iOS GitHub Actions 构建结果见主 README 验证记录
 - 本轮环境未能运行 Edge 手机视口自动化，也未在真机上实际说一句话测试；需更新 App 后在 Android/iOS 上各验证一次（含拒绝权限、取消、识别为空、编辑后发送）

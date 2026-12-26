@@ -167,6 +167,9 @@ final class VoiceInputViewController: UIViewController {
         request.shouldReportPartialResults = true
         request.taskHint = .dictation
         request.requiresOnDeviceRecognition = false
+        if #available(iOS 16.0, *) {
+            request.addsPunctuation = true
+        }
         self.recognitionRequest = request
         do {
             let session = AVAudioSession.sharedInstance()
