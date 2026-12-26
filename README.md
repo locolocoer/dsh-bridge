@@ -528,7 +528,8 @@ curl.exe -sS -o NUL -w "%{http_code}`n" https://fdx.flyingfry.cc/api/trpc/ping  
 
 - 用户反馈：发消息后手机端只能看到“在思考、调用工具”等笼统状态，可观测性不够。v1.2.8 新增 `progress` 工具活动时间线、手机端可展开的「DSH 正在执行 / 本轮处理记录」卡片（语义标题、输入摘要、状态、耗时、输出首行与可展开预览），不暴露隐藏 reasoning 正文。
 - 后端测试：`activity.test.mjs` **6 activity/progress checks passed**；`bridge.test.mjs` **19 checks passed**（会话详情包含 progress 条目；仍断言 private chain / system-reminder 不泄漏）。其余单元/对比度回归：files 6、uploads 8、approvals 9、questions 8、quota 5、models 7、pairing 5、对比度 42/42。
-- Android APK 1.2.8 (versionCode 17) 构建成功：**310,251 字节**，SHA-256 `F719D47E4F0F6F0FC206F0C93C3D73D646BBE38E37B051244BFFD1955F783290`；iOS Actions 与 OSS 发布待填入。
+- `ios-v1.2.8` 标签的 [Release 构建 run 51932636309](https://github.com/locolocoer/dsh-bridge/actions/runs/51932636309) **成功**并创建 GitHub Release。Android APK 1.2.8 (versionCode 17) 构建成功：**310,251 字节**，SHA-256 `F719D47E4F0F6F0FC206F0C93C3D73D646BBE38E37B051244BFFD1955F783290`。
+- 官方 [GitHub Release IPA](https://github.com/locolocoer/dsh-bridge/releases/download/ios-v1.2.8/DSH-Pocket-iOS-1.2.8-unsigned.ipa)：**451,434 字节，SHA-256 `841ED99A90A61999A2DB3AC3AFF858818993F3E8943A016DD0A3FBEB5A76A08B`**。Bundle `cn.dsh.pocket` **1.2.8 (17)**、arm64、无签名，`verify-ios-ipa.py` 全部通过。OSS 发布待填入。
 - 未覆盖：本轮 DSH 沙箱仍未运行 Edge 手机视口自动化；新进度卡片前端（运行中展开、完成后折叠、输出预览展开）待用户更新重启后真机确认。
 
 **1.2.7 验证记录（按消息来源路由审批与提问，取消 20 秒宽限）**：
