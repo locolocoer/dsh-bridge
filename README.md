@@ -30,7 +30,7 @@ GitHub 仓库：<https://github.com/locolocoer/dsh-bridge>
 - iOS 手动下载 ZIP：<https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.2.11/DSH-Pocket-iOS-1.2.11-unsigned.ipa.zip>
 - Android 手动下载 ZIP：<https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.2.11/DSH-Pocket-Android-1.2.11.apk.zip>
 
-`software-source.json` 已在 OSS 上实际发布并通过回读校验（v1.2.11 的 Publish OSS release 见验证记录）：`latestVersion: 1.2.11`、Bundle `cn.dsh.pocket`、`signed: false`、iOS `.ipa.bin` 与 Android `.apk.zip` 哈希全部一致。OSS 默认域名禁止直接下载 `.apk` / `.ipa`，所以对外提供 ZIP 包装；iOS 软件源下载地址指向同字节的 `.ipa.bin`。
+`software-source.json` 已在 OSS 上实际发布并通过回读校验（[Publish OSS release run 51977853657](https://github.com/locolocoer/dsh-bridge/actions/runs/51977853657)）：`latestVersion: 1.2.11`、Bundle `cn.dsh.pocket`、`signed: false`、iOS `.ipa.bin` 与 Android `.apk.zip` 哈希全部一致。OSS 默认域名禁止直接下载 `.apk` / `.ipa`，所以对外提供 ZIP 包装；iOS 软件源下载地址指向同字节的 `.ipa.bin`。
 
 > 这是**第三方软件源 JSON**，不是官方 Apple App Store 安装源。DSH Pocket 没有上架 App Store（`signed:false`、无 App Store Connect 记录）；官方查询 JSON `https://itunes.apple.com/lookup?bundleId=cn.dsh.pocket&country=cn` 当前返回 `resultCount: 0`。导入源后可以用轻松签/全能签/AltStore 等以你的 Apple ID 重签安装。
 
@@ -567,7 +567,8 @@ curl.exe -sS -o NUL -w "%{http_code}`n" https://fdx.flyingfry.cc/api/trpc/ping  
 - 用户反馈：v1.2.10 语音可以用但识别结果没有逗号。v1.2.11 在 iOS 16+ 开启 `SFSpeechAudioBufferRecognitionRequest.addsPunctuation = true`；Android API 33+ 传 `RecognizerIntent.EXTRA_ENABLE_FORMATTING = RecognizerIntent.FORMATTING_OPTIMIZE_QUALITY`；同时对“完全无标点的中文结果”在网页层补常见连接词前逗号与句末 `。/？`，已有标点/英文/URL 保持不变。
 - `voice.test.mjs`：**6 voice input checks passed**（新增原生标点开关静态断言与动态提取 `autoPunctuateVoiceText` 的 8 个用例）；全量回归 bridge 20、files 6、uploads 8、approvals 9、questions 8、activity 6、quota 5、models 7、pairing 5、对比度 42/42 通过。
 - `ios-v1.2.11` 标签的 [Release 构建 run 51977615075](https://github.com/locolocoer/dsh-bridge/actions/runs/51977615075) **成功**并创建 GitHub Release。Android APK 1.2.11 (versionCode 20) 构建成功：**313,371 字节**，SHA-256 `5B7288B60539D6BB6E571684E9134E0D28749BBCFDDC9A4DACEF6E1FB040EC7C`。
-- 官方 [GitHub Release IPA](https://github.com/locolocoer/dsh-bridge/releases/download/ios-v1.2.11/DSH-Pocket-iOS-1.2.11-unsigned.ipa)：**465,750 字节，SHA-256 `5EF333D1DA0FB36BBD5FDA861CA8ABF170A2727967FD032F58B70225544D2B12`**。Bundle `cn.dsh.pocket` **1.2.11 (20)**、arm64、无签名，`verify-ios-ipa.py` 全部通过。OSS 发布待填入。
+- 官方 [GitHub Release IPA](https://github.com/locolocoer/dsh-bridge/releases/download/ios-v1.2.11/DSH-Pocket-iOS-1.2.11-unsigned.ipa)：**465,750 字节，SHA-256 `5EF333D1DA0FB36BBD5FDA861CA8ABF170A2727967FD032F58B70225544D2B12`**。Bundle `cn.dsh.pocket` **1.2.11 (20)**、arm64、无签名，`verify-ios-ipa.py` 全部通过。
+- **OSS 发布**：`oss-v1.2.11` 标签的 [Publish OSS release run 51977853657](https://github.com/locolocoer/dsh-bridge/actions/runs/51977853657) 全步骤成功。本地运行 `deploy/oss/verify_oss_release.py --version 1.2.11`：统一软件源、iOS/Android feeds、ZIP 包装、IPA `.ipa.bin`、图标和 20 张截图全部通过公网回读校验；`software-source.json` 当前 `latestVersion: 1.2.11`、`build: 20`、Android versionCode `20`。
 - 未覆盖：未能真机重新验证语音输入标点效果；原生标点依赖系统/识别器实现（iOS 需 16+，Android 需 13+ 且厂商支持），旧系统走启发式兜底，位置可能不完全符合语义。
 
 **1.2.10 验证记录（手机语音输入）**：
