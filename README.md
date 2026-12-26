@@ -511,7 +511,8 @@ curl.exe -sS -o NUL -w "%{http_code}`n" https://fdx.flyingfry.cc/api/trpc/ping  
 - 用户要求：审批与 DSH 提问不再使用 20 秒宽限；手机发送的消息所产生的审批/选择只显示在手机，电脑本地发送的消息所产生的审批/选择只显示在本地。已删除两个 Host 应答者的宽限计时和 `next()` 回退分支，以及 `approvalPhoneGraceMs` 构造参数。
 - 来源标记：桥接发出的手机 prompt `requestId` 统一为 `dshpocket-…`；`observeSessionEvent` 通过 `turn/start` / `user/message`（`source.rpcId` 前缀）/ `turn/end` 维护每会话当前回合来源。手机来源审批/提问进入各自 Map 并一直等待手机作答或取消；本地/未知来源立即交回原桌面应答者，不进入手机队列。
 - 后端测试：`approvals.test.mjs` **9 permission/approval checks passed**（含 requestId 前缀与 turn 来源追踪、手机来源超过旧 20 秒宽限仍只在手机、本地来源只走桌面且手机无待批准、本地 `unavailable` 不回退手机）；`questions.test.mjs` **8 user-question checks passed**（含手机来源超旧宽限仍只留手机、本地来源只走桌面且不进手机队列、本地 `NO_PROVIDER` 不回退手机）；bridge 19、files 6、uploads 8、quota 5、models 7、pairing 5、对比度 42/42 通过。
-- Android APK 1.2.7 (versionCode 16) 构建成功：**308,215 字节**，SHA-256 `6726BE05EA01B9A51351CC217DCC523E4B74EC1D71AEA8F719DE646B77C443AE`；iOS Actions 与 OSS 发布待填入。
+- `ios-v1.2.7` 标签的 [Release 构建 run 51906126242](https://github.com/locolocoer/dsh-bridge/actions/runs/51906126242) **成功**并创建 GitHub Release。Android APK 1.2.7 (versionCode 16) 构建成功：**308,215 字节**，SHA-256 `6726BE05EA01B9A51351CC217DCC523E4B74EC1D71AEA8F719DE646B77C443AE`。
+- 官方 [GitHub Release IPA](https://github.com/locolocoer/dsh-bridge/releases/download/ios-v1.2.7/DSH-Pocket-iOS-1.2.7-unsigned.ipa)：**449,395 字节，SHA-256 `AE1492778574CC19A02790EC9F8ADE11E78B603A8C80989E542397691FB35E8A`**。Bundle `cn.dsh.pocket` **1.2.7 (16)**、arm64、无签名，`verify-ios-ipa.py` 全部通过。OSS 发布待填入。
 - 未覆盖：本轮 DSH 沙箱阻止 Node 启动 Edge，未重跑 `permission-flow.mjs`（已改为设置 `bridge.turnOrigins` 后测试手机/本地来源）；来源路由尚待用户在更新并重启后用手机消息与电脑消息真机验证。
 
 **1.2.6 验证记录（手机回答 DSH 提问）**：
