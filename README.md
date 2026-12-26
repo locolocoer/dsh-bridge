@@ -30,7 +30,7 @@ GitHub 仓库：<https://github.com/locolocoer/dsh-bridge>
 - iOS 手动下载 ZIP：<https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.2.9/DSH-Pocket-iOS-1.2.9-unsigned.ipa.zip>
 - Android 手动下载 ZIP：<https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.2.9/DSH-Pocket-Android-1.2.9.apk.zip>
 
-`software-source.json` 已在 OSS 上实际发布并通过回读校验（v1.2.9 的 Publish OSS release 见验证记录）：`latestVersion: 1.2.9`、Bundle `cn.dsh.pocket`、`signed: false`、iOS `.ipa.bin` 与 Android `.apk.zip` 哈希全部一致。OSS 默认域名禁止直接下载 `.apk` / `.ipa`，所以对外提供 ZIP 包装；iOS 软件源下载地址指向同字节的 `.ipa.bin`。
+`software-source.json` 已在 OSS 上实际发布并通过回读校验（[Publish OSS release run 51939610476](https://github.com/locolocoer/dsh-bridge/actions/runs/51939610476)）：`latestVersion: 1.2.9`、Bundle `cn.dsh.pocket`、`signed: false`、iOS `.ipa.bin` 与 Android `.apk.zip` 哈希全部一致。OSS 默认域名禁止直接下载 `.apk` / `.ipa`，所以对外提供 ZIP 包装；iOS 软件源下载地址指向同字节的 `.ipa.bin`。
 
 > 这是**第三方软件源 JSON**，不是官方 Apple App Store 安装源。DSH Pocket 没有上架 App Store（`signed:false`、无 App Store Connect 记录）；官方查询 JSON `https://itunes.apple.com/lookup?bundleId=cn.dsh.pocket&country=cn` 当前返回 `resultCount: 0`。导入源后可以用轻松签/全能签/AltStore 等以你的 Apple ID 重签安装。
 
@@ -541,7 +541,8 @@ curl.exe -sS -o NUL -w "%{http_code}`n" https://fdx.flyingfry.cc/api/trpc/ping  
 - 后端 `bridge.test.mjs`：**20 checks passed**——新增归档样例与模拟 `workspaceRegistry`，验证默认列表隐藏归档，`all=1` 仍隐藏归档，归档集合变化/取消归档后列表恢复、`total` 同步变化。
 - 其余回归：files 6、uploads 8、approvals 9、questions 8、activity 6、quota 5、models 7、pairing 5、对比度 42/42 通过。
 - `ios-v1.2.9` 标签的 [Release 构建 run 51939123408](https://github.com/locolocoer/dsh-bridge/actions/runs/51939123408) **成功**并创建 GitHub Release。Android APK 1.2.9 (versionCode 18) 构建成功：**310,299 字节**，SHA-256 `5AEF6692481286FFCFC5E663D7607D63E6810F7887C0FA484AD77CCAAB0C002E`。
-- 官方 [GitHub Release IPA](https://github.com/locolocoer/dsh-bridge/releases/download/ios-v1.2.9/DSH-Pocket-iOS-1.2.9-unsigned.ipa)：**451,483 字节，SHA-256 `2E983AC9030244031E1697DC4AA3FEA3A565D87265CDF1465DB48333FCD49008`**。Bundle `cn.dsh.pocket` **1.2.9 (18)**、arm64、无签名，`verify-ios-ipa.py` 全部通过。OSS 发布待填入。
+- 官方 [GitHub Release IPA](https://github.com/locolocoer/dsh-bridge/releases/download/ios-v1.2.9/DSH-Pocket-iOS-1.2.9-unsigned.ipa)：**451,483 字节，SHA-256 `2E983AC9030244031E1697DC4AA3FEA3A565D87265CDF1465DB48333FCD49008`**。Bundle `cn.dsh.pocket` **1.2.9 (18)**、arm64、无签名，`verify-ios-ipa.py` 全部通过。
+- **OSS 发布**：`oss-v1.2.9` 标签的 [Publish OSS release run 51939610476](https://github.com/locolocoer/dsh-bridge/actions/runs/51939610476) 全步骤成功。本地运行 `deploy/oss/verify_oss_release.py --version 1.2.9`：统一软件源、iOS/Android feeds、ZIP 包装、IPA `.ipa.bin`、图标和 20 张截图全部通过公网回读校验；`software-source.json` 当前 `latestVersion: 1.2.9`、`build: 18`、Android versionCode `18`。
 - 未覆盖：本轮仍未能运行 Edge 手机视口自动化；归档事件驱动的列表刷新与手机端显示待用户更新重启后确认（单元测试覆盖桥接过滤逻辑，静态代码覆盖刷新监听）。
 
 **1.2.8 验证记录（手机实时执行进度与工具可观测性）**：
