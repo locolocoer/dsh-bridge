@@ -132,6 +132,11 @@
         <span id="approvalListBannerText">有权限审批等待处理</span>
         <svg class="approval-list-banner-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
       </button>
+      <button id="questionListBanner" class="approval-list-banner question-list-banner" type="button" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.2a2.6 2.6 0 1 1 4.2 2c-.9.8-1.8 1.3-1.8 2.6M12 16.8v.1"/></svg>
+        <span id="questionListBannerText">有提问等待回答</span>
+        <svg class="approval-list-banner-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+      </button>
       <div id="listScroll" class="list-scroll">
         <div id="sessionList" class="session-list" aria-live="polite"></div>
       </div>
@@ -159,6 +164,23 @@
       <div id="chatScroll" class="chat-scroll">
         <div id="chatInner" class="chat-inner" aria-live="polite"></div>
       </div>
+      <section id="questionPanel" class="question-panel" role="region" aria-label="DSH 提问" hidden>
+        <div class="question-card">
+          <div class="question-heading">
+            <span class="question-mark" aria-hidden="true">?</span>
+            <div class="question-heading-copy">
+              <p class="question-kicker">DSH 想问你</p>
+              <p id="questionQueueText" class="question-queue" hidden></p>
+            </div>
+          </div>
+          <div id="questionList" class="question-list"></div>
+          <p id="questionError" class="question-error" role="alert" hidden></p>
+          <div class="question-actions">
+            <button id="questionSubmitBtn" class="question-submit" type="button">提交回答</button>
+          </div>
+          <p class="question-timing">提问优先在手机处理；若手机暂未处理，会自动转到电脑端。</p>
+        </div>
+      </section>
       <section id="approvalPanel" class="approval-panel" role="region" aria-label="权限审批" aria-live="assertive" hidden>
         <div class="approval-card">
           <div class="approval-heading">

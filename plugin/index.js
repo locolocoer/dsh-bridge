@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { createBridge } from './src/bridge.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-let packageVersion = '1.2.5'
+let packageVersion = '1.2.6'
 try {
   packageVersion = JSON.parse(fs.readFileSync(path.join(here, 'package.json'), 'utf8')).version || packageVersion
 } catch {}
@@ -73,6 +73,11 @@ export function apply(ctx, config = {}) {
         const current = bridge
         if (!current) return next()
         return current.handleApprovalRequest(request, next)
+      }, { prepend: true }),
+      ctx.on('user-questions/request', (request, next) => {
+        const current = bridge
+        if (!current) return next()
+        return current.handleUserQuestionsRequest(request, next)
       }, { prepend: true }),
     ]
 

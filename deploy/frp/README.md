@@ -42,7 +42,7 @@ DSH Pocket 桥接「公网 API 端口」 ──► 本机 DSH
 
 已验证：
 
-- 公网 `https://fdx.flyingfry.cc/dsh-pocket/api/health` → 200 `"ok":true, "version":"1.2.5", "remoteAccess":true`（从独立外部网络也返回 200）
+- 公网 `https://fdx.flyingfry.cc/dsh-pocket/api/health` → 200 `"ok":true, "version":"1.2.6", "remoteAccess":true`（从独立外部网络也返回 200）
 - 公网 `/dsh-pocket/pair`、`/dsh-pocket/api/admin/info` → 404；本机管理端口 `127.0.0.1:47822` 工作正常且未暴露
 - 公网 `/dsh-pocket/m/` → 200；原站点 `https://fdx.flyingfry.cc/api/trpc/ping` → 200，未受影响
 - 直连 `http://47.97.161.115:8900/api/health` → 超时（被 iptables 限制为仅回环）

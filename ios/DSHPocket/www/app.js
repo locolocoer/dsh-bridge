@@ -210,6 +210,7 @@
     file: { open: false, ref: null, trigger: null, requestId: 0, loading: false, error: null, blob: null, blobUrl: '', text: '', downloadBusy: false },
     permissions: { sessionId: null, catalog: null, current: '', loading: false, error: null, pendingPreset: null, busy: false },
     approvals: [], approvalsAt: 0, approvalsFetchPromise: null, approvalBusy: false,
+    questions: [], questionsAt: 0, questionsFetchPromise: null, questionBusy: false, questionError: null, questionDraft: null, questionViewSig: '',
     quota: { data: null, loading: false, error: null, loadedAt: 0, fetchPromise: null },
     models: { data: null, loading: false, error: null, fetchPromise: null, busy: false, selectError: null, pending: null },
     booted: false,
@@ -225,6 +226,7 @@
       'settingsBtn', 'listKicker', 'newSessionBtn', 'runSummary', 'refreshListBtn', 'searchInput',
       'clearSearchBtn', 'filterRow', 'countAll', 'countRunning', 'listBanner', 'listBannerText', 'listBannerBtn',
       'approvalListBanner', 'approvalListBannerText',
+      'questionListBanner', 'questionListBannerText', 'questionPanel', 'questionList', 'questionQueueText', 'questionError', 'questionSubmitBtn',
       'listScroll', 'sessionList', 'chatView', 'chatBackBtn', 'chatTitle', 'chatSub', 'chatSubText', 'stopBtn',
       'chatRefreshBtn', 'chatBanner', 'chatBannerText', 'chatBannerBtn', 'chatScroll', 'chatInner',
       'approvalPanel', 'approvalTool', 'approvalReason', 'approvalRejectBtn', 'approvalAllowBtn', 'approvalQueueText',
@@ -515,6 +517,8 @@
             if (state.route.name === 'chat') renderPermissionChip()
             renderApprovals()
             if (supportsPermissions()) refreshApprovals()
+            renderQuestions()
+            if (supportsQuestions()) refreshQuestions()
             renderQuota()
             renderModelControls()
             if (state.ui.sheet === 'settings' && supportsQuota()) refreshQuota()
@@ -524,6 +528,10 @@
             state.approvals = Array.isArray(data.approvals) ? data.approvals : []
             state.approvalsAt = Date.now()
             renderApprovals()
+          } else if (eventName === 'questions' && data) {
+            state.questions = Array.isArray(data.questions) ? data.questions : []
+            state.questionsAt = Date.now()
+            renderQuestions()
           }
         }
       }
@@ -995,9 +1003,11 @@
     showOnly('list')
     renderList()
     renderApprovals()
+    renderQuestions()
     updateConnectionUi()
     var fresh = Boolean(options.fresh)
     if (supportsPermissions()) refreshApprovals()
+    if (supportsQuestions()) refreshQuestions()
     if (fresh || !state.sessionsLoaded) await refreshSessions({ silent: state.sessions.length > 0 })
     else if (Date.now() - state.sessionsAt > 12000) refreshSessions({ silent: true })
   }
@@ -1296,7 +1306,7 @@
   function openModelSheet() {
     if (!state.config || !state.chat.id) return
     if (!supportsModels()) {
-      showToast('电脑端 DSH 需要重启并更新到 v1.2.5 后才能切换模型。')
+      showToast('电脑端 DSH 需要重启并更新到 v1.2.6 后才能切换模型。')
       return
     }
     openSheet('model')
@@ -1305,7 +1315,7 @@
   function openEffortSheet() {
     if (!state.config || !state.chat.id) return
     if (!supportsModels()) {
-      showToast('电脑端 DSH 需要重启并更新到 v1.2.5 后才能切换推理等级。')
+      showToast('电脑端 DSH 需要重启并更新到 v1.2.6 后才能切换推理等级。')
       return
     }
     var info = selectedModelForChat()
@@ -1436,7 +1446,7 @@
     if (!supported) {
       elements.quotaAccountName.textContent = '额度'
       elements.quotaAccountMeta.textContent = '需要重启并更新 DSH'
-      elements.quotaNote.textContent = '电脑端 DSH 需要完全退出并重新打开到 v1.2.5 后才能读取账号额度。'
+      elements.quotaNote.textContent = '电脑端 DSH 需要完全退出并重新打开到 v1.2.6 后才能读取账号额度。'
       return
     }
     if (!q.data) {
@@ -1516,7 +1526,7 @@
     elements.settingsServerName.textContent = (config.server && config.server.name) || '我的电脑'
     elements.settingsDeviceName.textContent = '此手机 · ' + ((config.device && config.device.name) || '已配对')
     elements.settingsUrl.textContent = config.baseUrl.replace(/^https?:\/\//, '')
-    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.2.5')
+    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.2.6')
     elements.settingsDshVersion.textContent = 'v' + ((config.server && config.server.dshVersion) || '—')
     elements.settingsDeviceId.textContent = (config.device && config.device.name) || '已配对'
     updateThemeControl()
@@ -1624,7 +1634,9 @@
     showOnly('chat')
     renderChatHeader()
     renderApprovals()
+    renderQuestions()
     if (supportsPermissions()) refreshApprovals()
+    if (supportsQuestions()) refreshQuestions()
     elements.chatInner.innerHTML = skeletonMessages()
     updateComposer()
     updateConnectionUi()
@@ -1954,10 +1966,204 @@
     })
   }
 
+  /* ---------------- DSH user questions ---------------- */
+
+  function supportsQuestions() {
+    return Boolean(state.config && bridgeSupports(1, 2, 6))
+  }
+
+  function sortedQuestions() {
+    return (state.questions || []).slice().sort(function (a, b) {
+      return (Number(a && a.createdAt) || 0) - (Number(b && b.createdAt) || 0)
+    })
+  }
+
+  function activeQuestionForChat() {
+    if (state.route.name !== 'chat' || !state.chat.id) return null
+    return sortedQuestions().find(function (item) { return item && item.sessionId === state.chat.id }) || null
+  }
+
+  function ensureQuestionDraft(active) {
+    if (!active) {
+      state.questionDraft = null
+      state.questionViewSig = ''
+      return
+    }
+    if (!state.questionDraft || state.questionDraft.batchId !== active.id) {
+      var answers = {}
+      ;(active.questions || []).forEach(function (q) { answers[q.id] = { selected: [], custom: '' } })
+      state.questionDraft = { batchId: active.id, answers: answers }
+      state.questionViewSig = ''
+      state.questionError = null
+    }
+    ;(active.questions || []).forEach(function (q) {
+      if (!state.questionDraft.answers[q.id]) state.questionDraft.answers[q.id] = { selected: [], custom: '' }
+    })
+  }
+
+  function renderQuestions() {
+    if (!elements.questionPanel) return
+    var supported = supportsQuestions()
+    var all = supported ? sortedQuestions() : []
+    if (elements.questionListBanner) {
+      var showBanner = supported && state.route.name === 'list' && all.length > 0
+      elements.questionListBanner.hidden = !showBanner
+      if (showBanner) elements.questionListBannerText.textContent = '有 ' + all.length + ' 个提问等待回答'
+    }
+    var active = activeQuestionForChat()
+    if (!supported || !active) {
+      elements.questionPanel.hidden = true
+      elements.questionList.innerHTML = ''
+      state.questionDraft = null
+      state.questionViewSig = ''
+      return
+    }
+    ensureQuestionDraft(active)
+    elements.questionPanel.hidden = false
+    var queue = all.filter(function (item) { return item && item.sessionId === active.sessionId })
+    elements.questionQueueText.hidden = queue.length <= 1
+    elements.questionQueueText.textContent = queue.length > 1 ? '这个会话还有 ' + (queue.length - 1) + ' 个提问等待回答' : ''
+    elements.questionError.hidden = !state.questionError
+    if (state.questionError) elements.questionError.textContent = errorMessage(state.questionError)
+    elements.questionSubmitBtn.disabled = Boolean(state.questionBusy)
+    elements.questionSubmitBtn.textContent = state.questionBusy ? '正在提交…' : '提交回答'
+    var draft = state.questionDraft
+    var sigParts = [active.id]
+    ;(active.questions || []).forEach(function (q) {
+      var d = draft.answers[q.id] || { selected: [] }
+      sigParts.push(q.id + ':' + (d.selected || []).join('\u001f'))
+    })
+    var sig = sigParts.join('\u001e')
+    if (state.questionViewSig === sig) return
+    state.questionViewSig = sig
+    var html = ''
+    ;(active.questions || []).forEach(function (q, qi) {
+      var d = draft.answers[q.id] || { selected: [], custom: '' }
+      var multi = q.multiSelect === true
+      html += '<div class="question-item" data-question-item="' + qi + '">'
+      if (q.header) html += '<p class="question-kicker">' + esc(q.header) + '</p>'
+      html += '<p class="question-title">' + esc(q.question) + '</p>'
+      if (q.detail) html += '<p class="question-detail">' + esc(q.detail) + '</p>'
+      var options = Array.isArray(q.options) ? q.options : []
+      if (options.length) {
+        html += '<div class="question-options" role="' + (multi ? 'group' : 'radiogroup') + '" aria-label="' + esc(q.question) + '">'
+        options.forEach(function (opt, oi) {
+          var checked = d.selected.indexOf(opt.label) >= 0
+          html += '<button type="button" class="question-option' + (checked ? ' is-selected' : '') + '" data-question-index="' + qi + '" data-option-index="' + oi + '" data-question-multi="' + (multi ? 'true' : 'false') + '" role="' + (multi ? 'checkbox' : 'radio') + '" aria-checked="' + (checked ? 'true' : 'false') + '"' + (state.questionBusy ? ' disabled' : '') + '>'
+          html += '<span class="question-option-mark" aria-hidden="true">' + (checked ? '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>' : '') + '</span>'
+          html += '<span class="question-option-copy"><strong>' + esc(opt.label) + '</strong>' + (opt.description ? '<span>' + esc(opt.description) + '</span>' : '') + '</span>'
+          html += '</button>'
+        })
+        html += '</div>'
+      }
+      var label = !options.length ? '你的回答' : (multi ? '补充回答（可选）' : '其他回答（可选，填写后替代选项）')
+      html += '<label class="question-custom"><span>' + label + '</span><input type="text" data-question-custom="' + qi + '" value="' + esc(d.custom || '') + '" maxlength="2000" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="输入文字回答" aria-label="' + esc(q.question) + ' 的文字回答"' + (state.questionBusy ? ' disabled' : '') + '></label>'
+      html += '</div>'
+    })
+    elements.questionList.innerHTML = html
+  }
+
+  function refreshQuestions() {
+    if (!state.config || !supportsQuestions()) return Promise.resolve()
+    if (state.questionsFetchPromise) return state.questionsFetchPromise
+    var promise = apiFetch('/api/questions', { timeout: 12000 }).then(function (result) {
+      state.questionsAt = Date.now()
+      if (!state.config) return
+      state.questions = result && Array.isArray(result.questions) ? result.questions : []
+      renderQuestions()
+    }).catch(function (error) {
+      state.questionsAt = Date.now()
+      if (error && error.code === 'UNAUTHORIZED') return
+    }).finally(function () {
+      if (state.questionsFetchPromise === promise) state.questionsFetchPromise = null
+    })
+    state.questionsFetchPromise = promise
+    return promise
+  }
+
+  function toggleQuestionOption(questionIndex, optionIndex) {
+    var active = activeQuestionForChat()
+    if (!active || state.questionBusy) return
+    ensureQuestionDraft(active)
+    var q = active.questions[questionIndex]
+    if (!q || !Array.isArray(q.options)) return
+    var opt = q.options[optionIndex]
+    if (!opt || typeof opt.label !== 'string') return
+    var d = state.questionDraft.answers[q.id]
+    if (q.multiSelect === true) {
+      var at = d.selected.indexOf(opt.label)
+      if (at >= 0) d.selected.splice(at, 1)
+      else d.selected.push(opt.label)
+    } else {
+      d.selected = d.selected.length === 1 && d.selected[0] === opt.label ? [] : [opt.label]
+      d.custom = ''
+    }
+    state.questionError = null
+    renderQuestions()
+  }
+
+  function submitQuestionAnswer() {
+    if (state.questionBusy) return
+    var active = activeQuestionForChat()
+    if (!active) return
+    ensureQuestionDraft(active)
+    var draft = state.questionDraft
+    var answers = []
+    ;(active.questions || []).forEach(function (q) {
+      var d = draft.answers[q.id] || { selected: [], custom: '' }
+      var custom = String(d.custom == null ? '' : d.custom).trim().slice(0, 2000)
+      var options = Array.isArray(q.options) ? q.options : []
+      var selected = (Array.isArray(d.selected) ? d.selected : []).filter(function (label) {
+        return options.some(function (opt) { return opt.label === label })
+      })
+      if (q.multiSelect === true) {
+        selected = options.filter(function (opt) { return selected.indexOf(opt.label) >= 0 }).map(function (opt) { return opt.label })
+        var multiAnswer = { id: q.id, selected: selected }
+        if (custom) multiAnswer.custom = custom
+        answers.push(multiAnswer)
+      } else {
+        selected = selected.slice(0, 1)
+        if (custom) answers.push({ id: q.id, selected: [], custom: custom })
+        else answers.push({ id: q.id, selected: selected })
+      }
+    })
+    state.questionBusy = true
+    state.questionError = null
+    renderQuestions()
+    apiFetch('/api/questions/' + encodeURIComponent(active.id) + '/answer', {
+      method: 'POST', timeout: 30000, body: { answers: answers },
+    }).then(function () {
+      state.questionBusy = false
+      state.questions = (state.questions || []).filter(function (item) { return item.id !== active.id })
+      state.questionDraft = null
+      state.questionViewSig = ''
+      state.questionError = null
+      showToast('回答已发送给 DSH。')
+      renderQuestions()
+      refreshQuestions()
+    }).catch(function (error) {
+      state.questionBusy = false
+      if (error && error.code === 'UNAUTHORIZED') return
+      state.questionError = error
+      if (error && error.status === 404) {
+        showToast('这个提问已转到电脑端或已经结束。')
+        refreshQuestions()
+      }
+      renderQuestions()
+    })
+  }
+
   function clearApprovalState() {
     state.approvals = []
     state.approvalsAt = 0
     state.approvalBusy = false
+    state.questions = []
+    state.questionsAt = 0
+    state.questionsFetchPromise = null
+    state.questionBusy = false
+    state.questionError = null
+    state.questionDraft = null
+    state.questionViewSig = ''
     state.permissions.sessionId = null
     state.permissions.catalog = null
     state.permissions.current = ''
@@ -1979,6 +2185,7 @@
     state.models.pending = null
     if (elements.permissionAck) elements.permissionAck.checked = false
     renderApprovals()
+    renderQuestions()
     renderPermissionChip()
     renderQuota()
     renderModelControls()
@@ -3139,6 +3346,7 @@
     if (!state.config) return
     var now = Date.now()
     if (supportsPermissions() && now - (state.approvalsAt || 0) > (state.sse.connected ? 15000 : 4000)) refreshApprovals()
+    if (supportsQuestions() && now - (state.questionsAt || 0) > (state.sse.connected ? 15000 : 4000)) refreshQuestions()
     if (state.route.name === 'list') {
       if (!state.sessionsFetchPromise) {
         var listIdle = state.sse.connected ? 14000 : 6000
@@ -3241,6 +3449,27 @@
       var first = sortedApprovals()[0]
       if (first && first.sessionId) openChat(first.sessionId)
     })
+    elements.questionListBanner.addEventListener('click', function () {
+      var first = sortedQuestions()[0]
+      if (first && first.sessionId) openChat(first.sessionId)
+    })
+    elements.questionList.addEventListener('click', function (event) {
+      var option = event.target.closest('[data-question-index]')
+      if (!option) return
+      toggleQuestionOption(Number(option.dataset.questionIndex), Number(option.dataset.optionIndex))
+    })
+    elements.questionList.addEventListener('input', function (event) {
+      var input = event.target.closest('[data-question-custom]')
+      if (!input) return
+      var active = activeQuestionForChat()
+      if (!active) return
+      var qi = Number(input.dataset.questionCustom)
+      var q = active.questions[qi]
+      if (!q) return
+      ensureQuestionDraft(active)
+      state.questionDraft.answers[q.id].custom = input.value
+    })
+    elements.questionSubmitBtn.addEventListener('click', submitQuestionAnswer)
     elements.newProjectList.addEventListener('click', function (event) {
       var option = event.target.closest('[data-cwd]')
       if (!option || state.ui.newBusy) return

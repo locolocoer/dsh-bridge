@@ -159,6 +159,80 @@ function publicModelCatalog(raw) {
   return { default: cleanModelSelection(raw.default), groups, failures }
 }
 
+function publicUserQuestions(list) {
+  if (!Array.isArray(list) || !list.length || list.length > 20) return null
+  if (list.some((question) => question && typeof question === 'object' && question.intent)) return null
+  const ids = new Set()
+  const result = []
+  for (const question of list) {
+    if (!question || typeof question !== 'object') return null
+    const id = typeof question.id === 'string' ? question.id.trim().slice(0, 120) : ''
+    const text = typeof question.question === 'string' ? question.question.trim().slice(0, 4000) : ''
+    if (!id || !text || ids.has(id)) return null
+    ids.add(id)
+    const item = { id, question: text }
+    if (typeof question.header === 'string' && question.header.trim()) item.header = question.header.trim().slice(0, 160)
+    if (typeof question.detail === 'string' && question.detail.trim()) item.detail = question.detail.trim().slice(0, 8000)
+    const options = []
+    const labels = new Set()
+    for (const option of Array.isArray(question.options) ? question.options : []) {
+      if (!option || typeof option.label !== 'string' || !option.label.trim()) continue
+      const label = option.label.slice(0, 400)
+      if (labels.has(label)) continue
+      labels.add(label)
+      const entry = { label }
+      if (typeof option.description === 'string' && option.description.trim()) entry.description = option.description.trim().slice(0, 1000)
+      options.push(entry)
+      if (options.length >= 30) break
+    }
+    if (options.length) item.options = options
+    if (question.multiSelect === true) item.multiSelect = true
+    result.push(item)
+  }
+  return result.length ? result : null
+}
+
+function validateQuestionAnswers(questions, rawAnswers) {
+  if (!Array.isArray(rawAnswers) || rawAnswers.length !== questions.length) {
+    return { ok: false, message: '请为每个问题提交一条回答' }
+  }
+  const byId = new Map()
+  for (const raw of rawAnswers) {
+    if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string' || byId.has(raw.id)) {
+      return { ok: false, message: '回答批次格式不正确' }
+    }
+    byId.set(raw.id, raw)
+  }
+  const answers = []
+  for (const question of questions) {
+    const raw = byId.get(question.id)
+    if (!raw) return { ok: false, message: '回答批次缺少问题' }
+    if (raw.selected !== undefined && !Array.isArray(raw.selected)) return { ok: false, message: '选项格式不正确' }
+    if (raw.custom !== undefined && typeof raw.custom !== 'string') return { ok: false, message: '自定义回答格式不正确' }
+    const allowed = new Set((question.options || []).map((option) => option.label))
+    const selected = []
+    for (const label of raw.selected || []) {
+      if (typeof label !== 'string' || !allowed.has(label)) return { ok: false, message: '回答中包含不存在的选项' }
+      if (!selected.includes(label)) selected.push(label)
+    }
+    if (question.multiSelect !== true && selected.length > 1) return { ok: false, message: '单选题只能选择一个选项' }
+    const custom = typeof raw.custom === 'string' ? raw.custom.trim().slice(0, 2000) : ''
+    const ordered = question.multiSelect === true
+      ? (question.options || []).filter((option) => selected.includes(option.label)).map((option) => option.label)
+      : selected.slice(0, 1)
+    const answer = { id: question.id, selected: ordered }
+    if (custom) {
+      if (question.multiSelect === true) answer.custom = custom
+      else {
+        answer.selected = []
+        answer.custom = custom
+      }
+    }
+    answers.push(answer)
+  }
+  return { ok: true, answer: { answers } }
+}
+
 function nowIso() {
   return new Date().toISOString()
 }
@@ -316,7 +390,7 @@ export class Bridge {
 
     this.packageDir = options.rootDir || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
     this.publicDir = path.join(this.packageDir, 'public')
-    this.version = options.version || '1.2.5'
+    this.version = options.version || '1.2.6'
     this.dshVersion = options.dshVersion || 'unknown'
     this.startedAt = Date.now()
     this.server = null
@@ -331,6 +405,7 @@ export class Bridge {
     this.fileGrants = new Map()
     this.attachmentGrants = new Map()
     this.approvals = new Map()
+    this.questions = new Map()
     this.attachmentSecret = crypto.randomBytes(32)
     this.heartbeat = null
     this.changeTimer = null
@@ -554,6 +629,10 @@ export class Bridge {
       try { approval.resolvePhone?.('unavailable') } catch {}
     }
     this.approvals.clear()
+    for (const question of [...this.questions.values()]) {
+      try { question.rejectPhone?.(new Error('DSH Pocket bridge closed')) } catch {}
+    }
+    this.questions.clear()
     for (const client of this.sseClients) {
       try {
         client.res.end()
@@ -1004,7 +1083,7 @@ export class Bridge {
       sendJson(res, 200, {
         device: { id: device.id, name: device.name, createdAt: device.createdAt },
         server: this.serverInfo(),
-        features: { send: true, cancel: true, createSession: true, liveUpdates: true, olderMessages: true, files: true, uploads: true, attachments: true, permissions: true, approvals: true, quota: true, models: true },
+        features: { send: true, cancel: true, createSession: true, liveUpdates: true, olderMessages: true, files: true, uploads: true, attachments: true, permissions: true, approvals: true, questions: true, quota: true, models: true },
         generatedAt: Date.now(),
       })
       return
@@ -1083,6 +1162,19 @@ export class Bridge {
     if (approvalDecisionMatch) {
       if (method !== 'POST') return sendJson(res, 405, { error: 'method_not_allowed' })
       await this.handleApprovalDecision(req, res, approvalDecisionMatch[1])
+      return
+    }
+
+    if (pathname === '/api/questions') {
+      if (method !== 'GET') return sendJson(res, 405, { error: 'method_not_allowed' })
+      sendJson(res, 200, { questions: this.publicQuestions(), generatedAt: Date.now() })
+      return
+    }
+
+    const questionAnswerMatch = /^\/api\/questions\/([^/]+)\/answer$/.exec(pathname)
+    if (questionAnswerMatch) {
+      if (method !== 'POST') return sendJson(res, 405, { error: 'method_not_allowed' })
+      await this.handleQuestionAnswer(req, res, questionAnswerMatch[1])
       return
     }
 
@@ -1811,6 +1903,154 @@ export class Bridge {
     }
   }
 
+  publicQuestions(sessionId = '') {
+    const list = []
+    for (const entry of this.questions.values()) {
+      if (!entry || entry.settled || entry.delegated) continue
+      if (sessionId && entry.sessionId !== sessionId) continue
+      list.push({ id: entry.id, sessionId: entry.sessionId, questions: entry.questions, createdAt: entry.createdAt })
+    }
+    list.sort((a, b) => a.createdAt - b.createdAt)
+    return list
+  }
+
+  broadcastQuestions() {
+    if (this.closed) return
+    const payload = { questions: this.publicQuestions(), at: Date.now() }
+    for (const client of [...this.sseClients]) this.writeSse(client, 'questions', payload)
+  }
+
+  decideQuestion(id, rawAnswers) {
+    const entry = this.questions.get(id)
+    if (!entry || entry.settled || entry.delegated) return null
+    const checked = validateQuestionAnswers(entry.questions, rawAnswers)
+    if (!checked.ok) return { error: checked.message }
+    entry.settled = true
+    this.questions.delete(id)
+    try { entry.resolvePhone?.(checked.answer) } catch {}
+    this.broadcastQuestions()
+    return { id: entry.id, sessionId: entry.sessionId, outcome: 'answered' }
+  }
+
+  async handleQuestionAnswer(req, res, rawId) {
+    if (typeof rawId !== 'string' || !/^[A-Za-z0-9_-]{8,100}$/.test(rawId)) {
+      sendJson(res, 400, { error: 'bad_question_id', message: '提问标识不正确' })
+      return
+    }
+    let body
+    try {
+      body = await readJsonBody(req, 128 * 1024)
+    } catch (error) {
+      sendJson(res, error.status || 400, { error: error.code || 'bad_request', message: errorText(error) })
+      return
+    }
+    const result = this.decideQuestion(rawId, body && body.answers)
+    if (!result) {
+      sendJson(res, 404, { error: 'question_not_pending', message: '这个提问已转到电脑端或已经结束' })
+      return
+    }
+    if (result.error) {
+      sendJson(res, 400, { error: 'bad_question_answer', message: result.error })
+      return
+    }
+    sendJson(res, 200, { ok: true, question: result })
+  }
+
+  async handleUserQuestionsRequest(request, next) {
+    const delegate = typeof next === 'function' ? next : () => Promise.reject(new Error('no user-questions answerer available'))
+    if (this.closed || !request || typeof request !== 'object') return delegate()
+    const agent = request.agent
+    if (!agent || typeof agent !== 'object' || agent.session?.header?.origin === 'subagent') return delegate()
+    const sessionId = this.sessionIdFromPath(String(agent.id || agent.session?.id || ''))
+    if (!sessionId) return delegate()
+    const questions = publicUserQuestions(request.questions)
+    if (!questions) return delegate()
+    const signal = request.signal
+    const abortError = () => Object.assign(new Error('user question was aborted'), { code: 'ASK_ABORTED' })
+    if (signal && signal.aborted) throw abortError()
+
+    const entry = {
+      id: crypto.randomUUID(),
+      sessionId,
+      questions,
+      createdAt: Date.now(),
+      settled: false,
+      delegated: false,
+      resolvePhone: null,
+      rejectPhone: null,
+    }
+    const phoneOutcome = new Promise((resolve, reject) => {
+      entry.resolvePhone = resolve
+      entry.rejectPhone = reject
+    })
+    const phoneResult = phoneOutcome.then(
+      (answer) => ({ source: 'phone', answer }),
+      (error) => ({ source: 'phone-error', error }),
+    )
+    this.questions.set(entry.id, entry)
+    this.broadcastQuestions()
+
+    let onAbort
+    const aborted = new Promise((resolve) => {
+      if (!signal) return
+      if (signal.aborted) {
+        resolve({ source: 'abort' })
+        return
+      }
+      onAbort = () => resolve({ source: 'abort' })
+      signal.addEventListener('abort', onAbort, { once: true })
+    })
+    let graceTimer
+    let downstream = null
+    const delegateToDesktop = () => {
+      if (downstream) return downstream
+      entry.delegated = true
+      this.broadcastQuestions()
+      downstream = Promise.resolve().then(() => delegate()).then(
+        (answer) => ({ source: 'downstream', answer }),
+        (error) => ({ source: 'downstream-error', error }),
+      )
+      return downstream
+    }
+    const noAnswerer = (error) => Boolean(error && (error.code === 'NO_PROVIDER' || /no user-questions answerer accepted the request/i.test(String(error.message || ''))))
+    try {
+      const graceMs = this.sseClients && this.sseClients.size > 0
+        ? this.approvalPhoneGraceMs
+        : Math.min(this.approvalPhoneGraceMs, 1500)
+      if (graceMs > 0) {
+        const grace = new Promise((resolve) => {
+          graceTimer = setTimeout(() => resolve({ source: 'grace' }), graceMs)
+          if (typeof graceTimer.unref === 'function') graceTimer.unref()
+        })
+        const first = await Promise.race([phoneResult, aborted, grace])
+        if (first.source === 'phone') return first.answer
+        if (first.source === 'phone-error') throw first.error
+        if (first.source === 'abort') throw abortError()
+      }
+      const desktop = await Promise.race([delegateToDesktop(), aborted])
+      if (desktop.source === 'abort') throw abortError()
+      if (desktop.source === 'downstream') return desktop.answer
+      if (noAnswerer(desktop.error)) {
+        // No desktop answerer is available: give the phone another chance
+        // instead of failing the model's question.
+        entry.delegated = false
+        this.broadcastQuestions()
+        const remaining = await Promise.race([phoneResult, aborted])
+        if (remaining.source === 'phone') return remaining.answer
+        if (remaining.source === 'phone-error') throw remaining.error
+        throw abortError()
+      }
+      throw desktop.error
+    } finally {
+      if (graceTimer) clearTimeout(graceTimer)
+      if (onAbort && signal) signal.removeEventListener('abort', onAbort)
+      if (this.questions.get(entry.id) === entry) {
+        this.questions.delete(entry.id)
+        this.broadcastQuestions()
+      }
+    }
+  }
+
   accountService() {
     if (this.deepseekAccount) return this.deepseekAccount
     try {
@@ -2055,6 +2295,7 @@ export class Bridge {
     res.on('error', cleanup)
     this.writeSse(client, 'hello', { at: Date.now(), server: this.serverInfo(), deviceId: device.id })
     this.writeSse(client, 'approvals', { approvals: this.publicApprovals(), at: Date.now() })
+    this.writeSse(client, 'questions', { questions: this.publicQuestions(), at: Date.now() })
   }
 
   observeSessionEvent(sessionId, event) {

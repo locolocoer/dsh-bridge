@@ -72,15 +72,15 @@ jobs:
           mkdir -p build/Payload dist
           rm -rf build/Payload/DSHPocket.app
           cp -R "$APP" build/Payload/
-          (cd build && zip -qry -X "../dist/DSH-Pocket-iOS-1.2.5-unsigned.ipa" Payload)
-          ls -lh dist/DSH-Pocket-iOS-1.2.5-unsigned.ipa
-          unzip -t dist/DSH-Pocket-iOS-1.2.5-unsigned.ipa | tail -n 2
+          (cd build && zip -qry -X "../dist/DSH-Pocket-iOS-1.2.6-unsigned.ipa" Payload)
+          ls -lh dist/DSH-Pocket-iOS-1.2.6-unsigned.ipa
+          unzip -t dist/DSH-Pocket-iOS-1.2.6-unsigned.ipa | tail -n 2
 
       - name: Upload unsigned IPA artifact
         uses: actions/upload-artifact@v4
         with:
           name: DSH-Pocket-iOS-unsigned
-          path: dist/DSH-Pocket-iOS-1.2.5-unsigned.ipa
+          path: dist/DSH-Pocket-iOS-1.2.6-unsigned.ipa
           if-no-files-found: error
           retention-days: 30
 
@@ -102,9 +102,9 @@ jobs:
           TAG="$GITHUB_REF_NAME"
           NOTES="Unsigned native iOS build of DSH Pocket. Download the IPA, re-sign it with your own Apple ID / certificate (Sideloadly, AltStore, or Xcode), then install on iPhone. This file is intentionally unsigned and cannot be installed as-is."
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/DSH-Pocket-iOS-1.2.5-unsigned.ipa --clobber
+            gh release upload "$TAG" dist/DSH-Pocket-iOS-1.2.6-unsigned.ipa --clobber
           else
-            gh release create "$TAG" dist/DSH-Pocket-iOS-1.2.5-unsigned.ipa \
+            gh release create "$TAG" dist/DSH-Pocket-iOS-1.2.6-unsigned.ipa \
               --title "DSH Pocket iOS $TAG (unsigned IPA)" \
               --notes "$NOTES" \
               --verify-tag
