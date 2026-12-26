@@ -498,7 +498,8 @@ curl.exe -sS -o NUL -w "%{http_code}`n" https://fdx.flyingfry.cc/api/trpc/ping  
 
 - 现场测试：在电脑端调用 `ask_user_question` 弹出一道带三个选项的问题，用户回答“手机上看不到（只在电脑上看到）”。确认此前只接入了审批，未接入 `user-questions/request`。v1.2.6 将普通 `ask_user_question` 提问接入手机。
 - 后端 `tools/tests/questions.test.mjs`：**7 user-question checks passed**（端点/鉴权/特性、手机宽限内单选+多选且桌面应答者调用 0 次、custom 覆盖/补充、非法 label/缺题/多选单选/重复 id 400 且保持待答、宽限后撤回手机卡片并转交桌面且旧 ID 404、桌面 NO_PROVIDER 回到手机、abort/子代理/intent 隔离）。
-- 全量单元/静态回归通过：bridge 19、files 6、uploads 8、approvals 8、questions 7、quota 5、models 7、pairing 5、对比度 42/42。Android APK 1.2.6 (versionCode 15) 构建成功：**308,235 字节**，SHA-256 `585B6A02207C3D2D3B2CEA722E28B9612CE1D3B3A613BE077DB97C67E45B606A`；iOS Actions 与 OSS 发布待填入。
+- `ios-v1.2.6` 标签的 [Release 构建 run 51903141543](https://github.com/locolocoer/dsh-bridge/actions/runs/51903141543) **成功**并创建 GitHub Release。全量单元/静态回归通过：bridge 19、files 6、uploads 8、approvals 8、questions 7、quota 5、models 7、pairing 5、对比度 42/42。Android APK 1.2.6 (versionCode 15) 构建成功：**308,235 字节**，SHA-256 `585B6A02207C3D2D3B2CEA722E28B9612CE1D3B3A613BE077DB97C67E45B606A`。
+- 官方 [GitHub Release IPA](https://github.com/locolocoer/dsh-bridge/releases/download/ios-v1.2.6/DSH-Pocket-iOS-1.2.6-unsigned.ipa)：**449,413 字节，SHA-256 `274EF66F3273BC8492C5E6613242477277C5509481F36BAEA03B0D472B608FA0`**。Bundle `cn.dsh.pocket` **1.2.6 (15)**、arm64、无签名，`verify-ios-ipa.py` 全部通过。
 - 未覆盖：本轮 DSH 沙箱阻止 Node 启动 Edge，未运行浏览器自动化；手机上的提问卡片（选项、多选、文字输入、提交）尚待用户真机验证。
 
 **1.2.5 验证记录（扫码连接与配对码输入修复）**：
