@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { createBridge } from './src/bridge.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-let packageVersion = '1.2.6'
+let packageVersion = '1.2.7'
 try {
   packageVersion = JSON.parse(fs.readFileSync(path.join(here, 'package.json'), 'utf8')).version || packageVersion
 } catch {}

@@ -64,6 +64,7 @@ const MAX_UPLOAD_BYTES = 100 * 1024 * 1024
 const MAX_IMAGE_UPLOAD_BYTES = 50 * 1024 * 1024
 const MAX_ATTACHMENTS_PER_MESSAGE = 20
 const IMAGE_UPLOAD_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
+const PHONE_REQUEST_PREFIX = 'dshpocket-'
 
 function uploadName(value) {
   let name = typeof value === 'string' ? value : ''
@@ -364,12 +365,6 @@ export class Bridge {
     this.permissionPresets = options.permissionPresets || (typeof this.ctx?.get === 'function' ? this.ctx.get('permissionPresets') : null) || this.ctx?.permissionPresets || null
     this.deepseekAccount = options.deepseekAccount || (typeof this.ctx?.get === 'function' ? this.ctx.get('deepseekAccount') : null) || this.ctx?.deepseekAccount || null
     this.modelController = options.modelController || (typeof this.ctx?.get === 'function' ? this.ctx.get('modelController') : null) || this.ctx?.modelController || null
-    // A phone-approved request must never leave a second, unanswered DSH desktop
-    // prompt behind. Hold the desktop answerer back briefly and let the phone
-    // claim the request first; only delegate when the phone has not answered.
-    this.approvalPhoneGraceMs = Number.isFinite(options.approvalPhoneGraceMs) && options.approvalPhoneGraceMs >= 0
-      ? Math.min(120000, Math.floor(options.approvalPhoneGraceMs))
-      : 20000
     this.maxUploadBytes = Number.isFinite(options.maxUploadBytes) && options.maxUploadBytes > 0 ? options.maxUploadBytes : MAX_UPLOAD_BYTES
     this.maxImageUploadBytes = Number.isFinite(options.maxImageUploadBytes) && options.maxImageUploadBytes > 0 ? options.maxImageUploadBytes : MAX_IMAGE_UPLOAD_BYTES
 
@@ -390,7 +385,7 @@ export class Bridge {
 
     this.packageDir = options.rootDir || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
     this.publicDir = path.join(this.packageDir, 'public')
-    this.version = options.version || '1.2.6'
+    this.version = options.version || '1.2.7'
     this.dshVersion = options.dshVersion || 'unknown'
     this.startedAt = Date.now()
     this.server = null
@@ -406,6 +401,7 @@ export class Bridge {
     this.attachmentGrants = new Map()
     this.approvals = new Map()
     this.questions = new Map()
+    this.turnOrigins = new Map()
     this.attachmentSecret = crypto.randomBytes(32)
     this.heartbeat = null
     this.changeTimer = null
@@ -1779,7 +1775,7 @@ export class Bridge {
     }
     const result = this.decideApproval(rawId, decision)
     if (!result) {
-      sendJson(res, 404, { error: 'approval_not_pending', message: '这个审批已转到电脑端或已经结束' })
+      sendJson(res, 404, { error: 'approval_not_pending', message: '这个审批已经结束或已由手机提交' })
       return
     }
     sendJson(res, 200, { ok: true, approval: result })
@@ -1807,6 +1803,11 @@ export class Bridge {
     if (session?.header?.origin === 'subagent') return delegate()
     const sessionId = this.sessionIdFromPath(String(agent.id || session?.id || session?.header?.id || ''))
     if (!sessionId) return delegate()
+    // Approvals belong to the device that submitted the message of this turn.
+    // A local desktop turn must keep showing its approval in DSH itself; a
+    // phone-submitted turn keeps its approval pending on the phone, even if the
+    // phone reconnects later. There is no timed hand-over between devices.
+    if (this.turnOrigins.get(sessionId) !== 'phone') return delegate()
     const signal = request.signal
     if (signal && signal.aborted) return 'cancelled'
 
@@ -1852,49 +1853,11 @@ export class Bridge {
       onAbort = () => resolve({ source: 'abort' })
       signal.addEventListener('abort', onAbort, { once: true })
     })
-    let graceTimer
-    let downstream = null
-    const delegateToDesktop = () => {
-      if (downstream) return downstream
-      // Withdraw the phone card before the desktop answerer receives the
-      // request: once DSH has forwarded it to a desktop, that UI cannot be
-      // dismissed by a later phone answer, so the desktop owns this request.
-      approval.delegated = true
-      this.broadcastApprovals()
-      downstream = Promise.resolve().then(() => delegate()).then(
-        (outcome) => ({ source: 'downstream', outcome: normalizeOutcome(outcome) }),
-        () => ({ source: 'downstream', outcome: 'unavailable' }),
-      )
-      return downstream
-    }
     try {
-      // Give a connected phone first refusal. When no phone event stream is
-      // connected, shorten the wait so an unavailable phone cannot stall the
-      // desktop for the full human-response window.
-      const graceMs = this.sseClients && this.sseClients.size > 0
-        ? this.approvalPhoneGraceMs
-        : Math.min(this.approvalPhoneGraceMs, 1500)
-      if (graceMs > 0) {
-        const grace = new Promise((resolve) => {
-          graceTimer = setTimeout(() => resolve({ source: 'grace' }), graceMs)
-          if (typeof graceTimer.unref === 'function') graceTimer.unref()
-        })
-        const first = await Promise.race([phoneResult, aborted, grace])
-        if (first.source === 'phone') return normalizeOutcome(first.outcome)
-        if (first.source === 'abort') return 'cancelled'
-      }
-      const desktop = await Promise.race([delegateToDesktop(), aborted])
-      if (desktop.source === 'abort') return 'cancelled'
-      if (desktop.outcome !== 'unavailable') return desktop.outcome
-      // No remote/desktop UI was available to answer. Re-list the request for
-      // the phone and keep waiting until it answers or the tool cancels.
-      approval.delegated = false
-      this.broadcastApprovals()
-      const remaining = await Promise.race([phoneResult, aborted])
-      if (remaining.source === 'phone') return normalizeOutcome(remaining.outcome)
+      const first = await Promise.race([phoneResult, aborted])
+      if (first.source === 'phone') return normalizeOutcome(first.outcome)
       return 'cancelled'
     } finally {
-      if (graceTimer) clearTimeout(graceTimer)
       if (onAbort && signal) signal.removeEventListener('abort', onAbort)
       if (this.approvals.get(approval.id) === approval) {
         this.approvals.delete(approval.id)
@@ -1946,7 +1909,7 @@ export class Bridge {
     }
     const result = this.decideQuestion(rawId, body && body.answers)
     if (!result) {
-      sendJson(res, 404, { error: 'question_not_pending', message: '这个提问已转到电脑端或已经结束' })
+      sendJson(res, 404, { error: 'question_not_pending', message: '这个提问已经结束或已由手机提交' })
       return
     }
     if (result.error) {
@@ -1963,6 +1926,10 @@ export class Bridge {
     if (!agent || typeof agent !== 'object' || agent.session?.header?.origin === 'subagent') return delegate()
     const sessionId = this.sessionIdFromPath(String(agent.id || agent.session?.id || ''))
     if (!sessionId) return delegate()
+    // Route by the origin of this turn's user message: phone-submitted turns
+    // stay on the phone until answered or aborted; local turns keep the
+    // original DSH desktop question UI and never enter the phone queue.
+    if (this.turnOrigins.get(sessionId) !== 'phone') return delegate()
     const questions = publicUserQuestions(request.questions)
     if (!questions) return delegate()
     const signal = request.signal
@@ -2000,49 +1967,12 @@ export class Bridge {
       onAbort = () => resolve({ source: 'abort' })
       signal.addEventListener('abort', onAbort, { once: true })
     })
-    let graceTimer
-    let downstream = null
-    const delegateToDesktop = () => {
-      if (downstream) return downstream
-      entry.delegated = true
-      this.broadcastQuestions()
-      downstream = Promise.resolve().then(() => delegate()).then(
-        (answer) => ({ source: 'downstream', answer }),
-        (error) => ({ source: 'downstream-error', error }),
-      )
-      return downstream
-    }
-    const noAnswerer = (error) => Boolean(error && (error.code === 'NO_PROVIDER' || /no user-questions answerer accepted the request/i.test(String(error.message || ''))))
     try {
-      const graceMs = this.sseClients && this.sseClients.size > 0
-        ? this.approvalPhoneGraceMs
-        : Math.min(this.approvalPhoneGraceMs, 1500)
-      if (graceMs > 0) {
-        const grace = new Promise((resolve) => {
-          graceTimer = setTimeout(() => resolve({ source: 'grace' }), graceMs)
-          if (typeof graceTimer.unref === 'function') graceTimer.unref()
-        })
-        const first = await Promise.race([phoneResult, aborted, grace])
-        if (first.source === 'phone') return first.answer
-        if (first.source === 'phone-error') throw first.error
-        if (first.source === 'abort') throw abortError()
-      }
-      const desktop = await Promise.race([delegateToDesktop(), aborted])
-      if (desktop.source === 'abort') throw abortError()
-      if (desktop.source === 'downstream') return desktop.answer
-      if (noAnswerer(desktop.error)) {
-        // No desktop answerer is available: give the phone another chance
-        // instead of failing the model's question.
-        entry.delegated = false
-        this.broadcastQuestions()
-        const remaining = await Promise.race([phoneResult, aborted])
-        if (remaining.source === 'phone') return remaining.answer
-        if (remaining.source === 'phone-error') throw remaining.error
-        throw abortError()
-      }
-      throw desktop.error
+      const first = await Promise.race([phoneResult, aborted])
+      if (first.source === 'phone') return first.answer
+      if (first.source === 'phone-error') throw first.error
+      throw abortError()
     } finally {
-      if (graceTimer) clearTimeout(graceTimer)
       if (onAbort && signal) signal.removeEventListener('abort', onAbort)
       if (this.questions.get(entry.id) === entry) {
         this.questions.delete(entry.id)
@@ -2248,7 +2178,13 @@ export class Bridge {
     }
     const mode = body.mode === 'steer' ? 'steer' : 'queue'
     const rawRequestId = typeof body.requestId === 'string' ? body.requestId.trim() : ''
-    const requestId = /^[A-Za-z0-9_-]{8,80}$/.test(rawRequestId) ? rawRequestId : newId()
+    const suppliedRequestId = /^[A-Za-z0-9_-]{8,80}$/.test(rawRequestId)
+      ? rawRequestId.replace(/^dshpocket-/, '')
+      : ''
+    // DSH records this request id as source.rpcId on the user/message event.
+    // A private prefix lets the bridge associate later approvals/questions
+    // with the device that actually submitted this turn's message.
+    const requestId = (PHONE_REQUEST_PREFIX + (suppliedRequestId || newId())).slice(0, 80)
     let clientTimeZone = 'Asia/Shanghai'
     if (typeof body.clientTimeZone === 'string' && body.clientTimeZone.length <= 80) {
       try {
@@ -2300,6 +2236,22 @@ export class Bridge {
 
   observeSessionEvent(sessionId, event) {
     if (!sessionId || !event || typeof event !== 'object') return
+    const sid = String(sessionId)
+    if (event.type === 'turn/start') {
+      this.turnOrigins.set(sid, '')
+      return
+    }
+    if (event.type === 'turn/end') {
+      this.turnOrigins.delete(sid)
+      return
+    }
+    if (event.type === 'user/message') {
+      const source = event.data && typeof event.data === 'object' ? event.data.source : null
+      if (source && (source.kind === 'user' || source.kind === 'retry')) {
+        const rpcId = typeof source.rpcId === 'string' ? source.rpcId : ''
+        this.turnOrigins.set(sid, rpcId.startsWith(PHONE_REQUEST_PREFIX) ? 'phone' : 'local')
+      }
+    }
     if (event.type !== 'user/message' && event.type !== 'assistant/message') return
     try {
       const normalized = normalizeRecords([{ type: 'event', event }])

@@ -17,7 +17,7 @@ v1.2.6 起，DSH 通过 `ask_user_question` 工具发出的提问可以显示在
 - 同一会话还有其它提问时显示“这个会话还有 N 个提问等待回答”，一次处理最早的一个批次；全部处理完后卡片消失
 - 如果当时在会话列表页，顶部会出现「有 N 个提问等待回答」入口，点开后进入对应会话并显示卡片
 
-卡片底部提示：“提问优先在手机处理；若手机暂未处理，会自动转到电脑端。”
+卡片底部提示：“这条提问来自你在手机上发送的消息，只会在手机显示。”
 
 ## 与 DSH 的问答链路
 
@@ -40,13 +40,13 @@ DSH 的 `ask_user_question` 工具调用 `ctx.userQuestions.ask({ questions, age
 3. 清理要显示的字段后建立手机待答记录并广播 `questions` SSE 快照
 4. 手机提交答案时逐项校验并返回 `{ answers }` 给 DSH；被 DSH 用于 `ask_user_question` 工具的返回值，模型随即继续执行
 
-与审批相同的“手机优先、桌面回退”时序：
+v1.2.7 起与审批相同的**按消息来源路由**（没有 20 秒宽限、没有跨设备转交）：
 
-- 有手机 SSE 连接时，先只把提问给手机，等待 **20 秒**（复用 `approvalPhoneGraceMs`）
-- 手机在宽限内提交答案：直接返回 DSH，**桌面 UI 从未收到该请求**，因此不会残留一个桌面提问/回答面板
-- 超过宽限未答：先撤回手机上的提问，再 `next()` 交给原有桌面回答者；此后这个提问只能由桌面作答（手机上再提交返回 404）
-- 桌面回答者以 `NO_PROVIDER` 拒绝（没有可用桌面答案器）时：重新把提问展示给手机并继续等待
-- 没有手机 SSE 连接时，宽限缩短为约 1.5 秒，避免手机离线时卡住桌面
+- **手机 DSH Pocket 发送的消息** → 该回合的提问只显示在手机卡片上；桥接**不调用 `next()`**，所以桌面不会收到也不会残留提问面板。手机断线时提问留在待答队列，重连后会重新显示
+- **电脑 DSH 本地发送的消息** → 该回合的提问直接 `next()` 走原桌面回答链路，只在电脑显示，**不会进入手机待答队列**
+- 来源判断：桥接发送手机消息时给 DSH `requestId` 加 `dshpocket-` 前缀；通过 `session/event` 跟踪 `turn/start`、`user/message`（`source.rpcId` 前缀 → `source.kind` 为 user/retry）与 `turn/end`，得到该会话当前回合来源。只有来源为手机时才进入 `publicQuestions`
+- 桌面 `NO_PROVIDER`（没有可用桌面答案器）时，本地提问就是按原桌面路径失败，不回退手机
+- 手机来源的提问一直等到手机提交答案、请求 signal abort 或桥接关闭；提交答案后正常返回 DSH
 - 工具执行被取消（`request.signal` abort）时，手机上的待答记录清除，并向 DSH 返回取消/拒绝；桥接关闭时所有待答以错误结束
 - 只有阻塞式 `ask_user_question` 工具调用进入本桥接的手机答题；DSH 的 timed ask `pending/continued` 类 Remote `answer` 流程未接入
 
@@ -107,20 +107,21 @@ DSH 的 `ask_user_question` 工具调用 `ctx.userQuestions.ask({ questions, age
 
 ## 限制与生效条件
 
-- 需要电脑端桥接 **v1.2.6** 与手机 App **v1.2.6**：DSH 必须完全退出再重开，才会加载新的 `user-questions/request` Host 监听和 `/api/questions` 路由；旧桥接下手机不显示提问卡片，也不会请求新接口
+- 需要电脑端桥接 **v1.2.7** 与手机 App **v1.2.7**：DSH 必须完全退出再重开，才会加载 `requestId` 来源标记、回合来源追踪与按来源路由的 `user-questions/request` 监听；旧桥接没有 `/api/questions` 或在手机/桌面之间按旧的超时规则处理
 - 只处理 `ask_user_question` 工具的普通提问；带 `intent` 的专用交互和子代理提问仍只在桌面处理
 - 不处理 DSH timed ask 的 `pending`/`continued` 远程回答（`userQuestions.answer`）；未接入 `user-questions` 的长期 inbox
 - 手机只提交答案，不实现桌面 UI 的“跳过整批”语义区别；空 `selected` 且无 `custom` 的题目等价于跳过该题
+- 来源未知（例如桥接在一次回合中途被重新加载）时按本地处理，提问只在桌面显示，不会误发到手机
 
 ## 验证
 
-- `node tools/tests/questions.test.mjs`：**7 user-question checks passed**
+- `node tools/tests/questions.test.mjs`：**8 user-question checks passed**
   - 端点鉴权与 `features.questions`
-  - 手机在宽限内回答单选 + 多选，`next()`/桌面应答者调用次数为 0，回答完待答清除、重复提交 404
+  - 手机来源回合回答单选 + 多选，`next()`/桌面应答者调用次数为 0，回答完待答清除、重复提交 404
   - 单选 custom 覆盖选项、多选 custom 补充选项、非法 label 返回 400 且提问保持待答
   - 缺少回答、单选题多选、额外重复 id 返回 400，提问仍可正常作答
-  - 宽限后手机卡片撤回并转交桌面，旧 ID 404，桌面答案原样返回
-  - 桌面返回 `NO_PROVIDER` 时重新展示给手机并接受手机答案
+  - 手机来源回合等待超过旧宽限时间仍保留在手机，不调用桌面应答者
+  - 本地来源回合直接走桌面、手机待答列表始终为空；本地 `NO_PROVIDER` 不回退手机
   - abort、子代理与带 `intent` 的提问被正确拒绝/交回，不泄漏待答记录
-- 本轮环境 DSH 沙箱阻止 Node 启动 Edge，未运行浏览器自动化；提问卡片的前端交互没有在本轮自动截图测试中验证。
-- 真机测试计划：DSH 桌面与手机更新并重启到 v1.2.6 后，在会话中调用 `ask_user_question`，确认手机卡片可选择选项/填写文字并提交，DSH 收到对应 answers。
+- v1.2.6 真机已确认手机单选（9.2 秒）与多选（7.7 秒）卡片可在手机上选择并返回 DSH；v1.2.7 的来源路由仍需桌面/手机各发一条消息验证一次。
+- 本轮环境 DSH 沙箱阻止 Node 启动 Edge，未运行浏览器自动化；提问卡片的本地与手机来源分流由后端 8 项集成测试覆盖。

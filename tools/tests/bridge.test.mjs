@@ -322,7 +322,7 @@ try {
     assert.equal(body.error, 'session/not-found')
   })
 
-  await test('POST message validates and forwards an exact DSH prompt', async () => {
+  await test('POST message validates and forwards a DSH prompt marked with the phone origin prefix', async () => {
     const empty = await json('/api/sessions/sess-1/messages', {
       method: 'POST',
       headers: { ...headers, 'Content-Type': 'application/json' },
@@ -337,10 +337,11 @@ try {
     })
     assert.equal(result.response.status, 200)
     assert.equal(result.body.accepted, true)
-    assert.equal(result.body.requestId, requestId)
+    const forwardedRequestId = 'dshpocket-' + requestId
+    assert.equal(result.body.requestId, forwardedRequestId)
     assert.equal(prompts.length, 1)
     assert.deepEqual(prompts[0], {
-      requestId,
+      requestId: forwardedRequestId,
       sessionId: 'sess-1',
       mode: 'steer',
       content: [{ type: 'text', text: '来自手机的消息' }],

@@ -12,6 +12,7 @@ fs.mkdirSync(stateDir, { recursive: true })
 const sessionId = 'sess-perm'
 let currentPermission = 'workspace-write'
 const permissionCalls = []
+const promptRequests = []
 const catalog = {
   options: [
     { value: 'read-only', name: 'read-only' },
@@ -48,6 +49,7 @@ const fakeController = {
   async state() { return { running: false, active: true, pendingInput: [], queue: [], cursor: 0 } },
   async events() { return { records: [], hasMore: false, cursor: 0 } },
   async cancel() { return { accepted: true } },
+  async prompt(request) { promptRequests.push(request); return { accepted: true } },
 }
 
 let bridge
@@ -76,7 +78,6 @@ try {
   bridge = new Bridge({
     controller: fakeController,
     permissionPresets,
-    approvalPhoneGraceMs: 1500,
     config: { port: 48861, adminPort: 48862, stateDir, serverName: 'Permission Test PC', host: '127.0.0.1' },
     rootDir: path.join(root, 'plugin'),
     version: '1.2.0-test',
@@ -139,7 +140,28 @@ try {
     assert.equal((await permission('workspace-write')).status, 200)
     assert.equal(currentPermission, 'workspace-write')
   })
+  await test('turn origin follows the phone request-id prefix recorded on the submitted message', async () => {
+    const response = await fetch(base + `/api/sessions/${sessionId}/messages`, {
+      method: 'POST', headers: jsonHeaders, body: JSON.stringify({ text: 'phone turn' }),
+    })
+    assert.equal(response.status, 200)
+    const sent = await response.json()
+    assert.match(sent.requestId, /^dshpocket-/)
+    assert.equal(promptRequests.at(-1).requestId, sent.requestId)
+    bridge.observeSessionEvent(sessionId, { type: 'turn/start', data: { turn: 1 } })
+    assert.equal(bridge.turnOrigins.get(sessionId), '')
+    bridge.observeSessionEvent(sessionId, { type: 'user/message', data: { source: { kind: 'user', rpcId: sent.requestId } } })
+    assert.equal(bridge.turnOrigins.get(sessionId), 'phone')
+    bridge.observeSessionEvent(sessionId, { type: 'user/message', data: { source: { kind: 'runtime-context' } } })
+    assert.equal(bridge.turnOrigins.get(sessionId), 'phone')
+    bridge.observeSessionEvent(sessionId, { type: 'turn/end', data: {} })
+    assert.equal(bridge.turnOrigins.has(sessionId), false)
+    bridge.observeSessionEvent(sessionId, { type: 'turn/start', data: { turn: 2 } })
+    bridge.observeSessionEvent(sessionId, { type: 'user/message', data: { source: { kind: 'user', rpcId: '3fcf84d4-a4d8-4da2-9a49-6edbd2c04d69' } } })
+    assert.equal(bridge.turnOrigins.get(sessionId), 'local')
+  })
   await test('a pending approval is listed safely and can be allowed from the phone', async () => {
+    bridge.turnOrigins.set(sessionId, 'phone')
     const { request } = approvalRequest()
     const handled = bridge.handleApprovalRequest(request, never)
     await waitFor(() => bridge.publicApprovals().length === 1)
@@ -163,6 +185,7 @@ try {
     assert.equal((await decision(approval.id, 'allow')).status, 404)
   })
   await test('a phone rejection resolves the waiting host request', async () => {
+    bridge.turnOrigins.set(sessionId, 'phone')
     const { request } = approvalRequest()
     const handled = bridge.handleApprovalRequest(request, never)
     await waitFor(() => bridge.publicApprovals().length === 1)
@@ -171,19 +194,23 @@ try {
     assert.equal(await handled, 'rejected')
     assert.equal(bridge.publicApprovals().length, 0)
   })
-  await test('a phone answer during the grace period never starts a desktop prompt', async () => {
+  await test('a phone-submitted turn stays on the phone past the old grace period and never calls the desktop answerer', async () => {
+    bridge.turnOrigins.set(sessionId, 'phone')
     const { request } = approvalRequest()
     let nextCalls = 0
     const handled = bridge.handleApprovalRequest(request, async () => { nextCalls += 1; return 'rejected' })
     await waitFor(() => bridge.publicApprovals().length === 1)
     const id = bridge.publicApprovals()[0].id
+    await sleep(1700)
+    assert.equal(nextCalls, 0)
+    assert.equal(bridge.publicApprovals().length, 1)
     assert.equal((await decision(id, 'allow')).status, 200)
     assert.equal(await handled, 'allowed-once')
-    await sleep(40)
     assert.equal(nextCalls, 0)
     assert.equal(bridge.publicApprovals().length, 0)
   })
-  await test('after the phone grace period the card is withdrawn and the desktop owns the request', async () => {
+  await test('a locally submitted turn goes straight to the desktop answerer and never queues a phone approval', async () => {
+    bridge.turnOrigins.set(sessionId, 'local')
     const { request } = approvalRequest()
     let nextCalls = 0
     let releaseDesktop
@@ -191,26 +218,23 @@ try {
       nextCalls += 1
       return new Promise((resolve) => { releaseDesktop = resolve })
     })
-    await waitFor(() => bridge.publicApprovals().length === 1)
-    const id = bridge.publicApprovals()[0].id
-    await waitFor(() => nextCalls === 1, 3000)
+    await waitFor(() => nextCalls === 1, 500)
     assert.equal(bridge.publicApprovals().length, 0)
-    assert.equal((await decision(id, 'allow')).status, 404)
     releaseDesktop('rejected')
     assert.equal(await handled, 'rejected')
     assert.equal(bridge.publicApprovals().length, 0)
   })
-  await test('an unavailable desktop answerer leaves the request open for the phone', async () => {
+  await test('a local turn with an unavailable desktop answerer does not fall back to the phone', async () => {
+    bridge.turnOrigins.set(sessionId, 'local')
     const { request } = approvalRequest()
-    const handled = bridge.handleApprovalRequest(request, async () => 'unavailable')
-    await waitFor(() => bridge.publicApprovals().length === 1)
-    await sleep(30)
-    assert.equal(bridge.publicApprovals().length, 1)
-    const id = bridge.publicApprovals()[0].id
-    assert.equal((await decision(id, 'allow')).status, 200)
-    assert.equal(await handled, 'allowed-once')
+    let nextCalls = 0
+    const handled = bridge.handleApprovalRequest(request, async () => { nextCalls += 1; return 'unavailable' })
+    assert.equal(await handled, 'unavailable')
+    assert.equal(nextCalls, 1)
+    assert.equal(bridge.publicApprovals().length, 0)
   })
   await test('request cancellation and subagent requests do not leak pending approvals', async () => {
+    bridge.turnOrigins.set(sessionId, 'phone')
     const { request, controller } = approvalRequest()
     const handled = bridge.handleApprovalRequest(request, never)
     await waitFor(() => bridge.publicApprovals().length === 1)

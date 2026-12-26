@@ -17,7 +17,7 @@ def fail(message: str) -> None:
 
 def main() -> None:
     if len(sys.argv) != 2:
-        fail("usage: verify-ios-ipa.py <DSH-Pocket-iOS-1.2.6-unsigned.ipa>")
+        fail("usage: verify-ios-ipa.py <DSH-Pocket-iOS-1.2.7-unsigned.ipa>")
     ipa = Path(sys.argv[1])
     if not ipa.is_file():
         fail(f"missing IPA: {ipa}")
@@ -57,8 +57,8 @@ def main() -> None:
         info = plistlib.loads(archive.read(prefix + "Info.plist"))
         checks = {
             "bundle id": (info.get("CFBundleIdentifier"), "cn.dsh.pocket"),
-            "version": (info.get("CFBundleShortVersionString"), "1.2.6"),
-            "build": (info.get("CFBundleVersion"), "15"),
+            "version": (info.get("CFBundleShortVersionString"), "1.2.7"),
+            "build": (info.get("CFBundleVersion"), "16"),
             "executable": (info.get("CFBundleExecutable"), "DSHPocket"),
             "display name": (info.get("CFBundleDisplayName"), "DSH Pocket"),
         }

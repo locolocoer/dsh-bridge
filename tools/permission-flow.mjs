@@ -95,7 +95,6 @@ try {
   bridge = new Bridge({
     controller: fakeController,
     permissionPresets,
-    approvalPhoneGraceMs: 2500,
     config: { port, adminPort, stateDir: path.join(tmp, 'state'), serverName: 'Permission UI PC', host: '127.0.0.1' },
     rootDir: path.join(root, 'plugin'),
     version: '1.2.0-test',
@@ -165,11 +164,12 @@ try {
   await waitToastGone()
 
   // Phone allow: the request is created on the host side and surfaces via SSE.
+  bridge.turnOrigins.set(sessionId, 'phone')
   const allowed = approvalRequest('pwsh', '需要在工作区外创建文件', { zh: '请求写入工作区外的文件', en: 'Write a file outside the workspace' })
   const allowedPromise = bridge.handleApprovalRequest(allowed.request, () => new Promise(() => {}))
   await page.waitFor("!document.getElementById('approvalPanel').hidden", { timeout: 12000 })
   const approvalUi = await page.evaluate("(() => { const allow = document.getElementById('approvalAllowBtn'); const reject = document.getElementById('approvalRejectBtn'); const r = allow.getBoundingClientRect(); const rr = reject.getBoundingClientRect(); return { text: document.getElementById('approvalPanel').innerText, allowW: Math.round(r.width), allowH: Math.round(r.height), rejectW: Math.round(rr.width), rejectH: Math.round(rr.height), allowLabel: allow.getAttribute('aria-label'), rejectLabel: reject.getAttribute('aria-label') } })()")
-  check(approvalUi.text.includes('需要你的审批') && approvalUi.text.includes('pwsh') && approvalUi.text.includes('请求写入工作区外的文件') && approvalUi.text.includes('自动转到电脑端'), 'phone shows the tool name, localized reason and desktop-fallback note as soon as the request arrives')
+  check(approvalUi.text.includes('需要你的审批') && approvalUi.text.includes('pwsh') && approvalUi.text.includes('请求写入工作区外的文件') && approvalUi.text.includes('只会在手机显示'), 'phone shows the tool name, localized reason and origin-routing note as soon as the request arrives')
   check(approvalUi.allowW >= 44 && approvalUi.allowH >= 44 && approvalUi.rejectW >= 44 && approvalUi.rejectH >= 44 && approvalUi.allowLabel && approvalUi.rejectLabel, 'approval buttons meet 44×44 and carry accessible names')
   await sleep(200)
   await page.screenshot(path.join(screenshots, '21-approval-request.png'))
@@ -188,12 +188,15 @@ try {
   check(rejectedOutcome === 'rejected', 'phone reject resolves the waiting host approval as rejected')
   await page.waitFor("document.getElementById('approvalPanel').hidden", { timeout: 8000 })
 
-  // Desktop answers first: the phone prompt must disappear without a phone decision.
+  // A locally submitted turn: the approval must stay in the desktop DSH UI
+  // and never appear on the phone, even when the phone event stream is live.
+  bridge.turnOrigins.set(sessionId, 'local')
   const desktop = approvalRequest('pwsh', '桌面端先回答的请求', { zh: '桌面端先回答', en: 'Desktop answers first' })
   const desktopPromise = bridge.handleApprovalRequest(desktop.request, async () => { await sleep(250); return 'rejected' })
-  await page.waitFor("!document.getElementById('approvalPanel').hidden", { timeout: 12000 })
+  await sleep(120)
+  const localPanelHidden = await page.evaluate("document.getElementById('approvalPanel').hidden")
   const desktopOutcome = await Promise.race([desktopPromise, sleep(5000).then(() => 'timeout')])
-  check(desktopOutcome === 'rejected', 'desktop approval answer still wins while the phone prompt is shown')
+  check(localPanelHidden && desktopOutcome === 'rejected', 'a local turn approval goes straight to the desktop answerer and never appears on the phone')
   await page.waitFor("document.getElementById('approvalPanel').hidden", { timeout: 8000 })
 
   // Composer controls: permission chip, queue-send toggle and hint share one line.
@@ -215,6 +218,7 @@ try {
   // Pending request while on the session list: a banner points to the session.
   await page.click('#chatBackBtn')
   await page.waitFor("!document.querySelector('#listView').hidden", { timeout: 10000 })
+  bridge.turnOrigins.set(sessionId, 'phone')
   const other = approvalRequest('pwsh', '离开会话后到达的请求', { zh: '请求在列表页可见', en: 'Visible from list' })
   const otherPromise = bridge.handleApprovalRequest(other.request, () => new Promise(() => {}))
   await page.waitFor("!document.getElementById('approvalListBanner').hidden", { timeout: 12000 })
