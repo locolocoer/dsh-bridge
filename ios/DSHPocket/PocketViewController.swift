@@ -165,6 +165,11 @@ final class PocketViewController: UIViewController, WKScriptMessageHandler, WKNa
                 return value ? String(value) : '';
               });
             },
+            startVoiceInput: function () {
+              return invoke('startVoiceInput', {}).then(function (value) {
+                return value == null ? '' : String(value);
+              });
+            },
             shareFile: function (options) {
               options = options || {};
               return invoke('shareFile', {
@@ -209,6 +214,18 @@ final class PocketViewController: UIViewController, WKScriptMessageHandler, WKNa
                 self.resolve(requestId, value ?? "", in: webView)
             }
             present(scanner, animated: true)
+        case "startVoiceInput":
+            guard presentedViewController == nil else {
+                resolve(requestId, "", in: webView)
+                return
+            }
+            let voice = VoiceInputViewController()
+            voice.modalPresentationStyle = .fullScreen
+            voice.onResult = { [weak self] value in
+                guard let self = self else { return }
+                self.resolve(requestId, value ?? "", in: webView)
+            }
+            present(voice, animated: true)
         case "shareFile":
             let rawURL = body["url"] as? String ?? ""
             let token = body["token"] as? String ?? ""

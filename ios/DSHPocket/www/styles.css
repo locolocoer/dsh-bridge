@@ -661,6 +661,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visib
 .attach-btn:active:not(:disabled) { background: var(--fill); }
 .attach-btn:disabled { opacity: .4; }
 .attach-btn svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.voice-btn { color: var(--accent); }
+.voice-btn.is-listening { background: var(--accent-soft); color: var(--accent); animation: voicePulse 1.3s ease-in-out infinite; }
+@keyframes voicePulse { 0%, 100% { box-shadow: 0 0 0 0 var(--accent-soft); } 50% { box-shadow: 0 0 0 .375rem var(--accent-faint); } }
 .composer-attachments { display: flex; gap: .5rem; padding: 0 0 .5rem; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
 .composer-attachments[hidden] { display: none; }
 .composer-attachments::-webkit-scrollbar { display: none; }

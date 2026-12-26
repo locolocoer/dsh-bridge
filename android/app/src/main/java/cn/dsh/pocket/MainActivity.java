@@ -13,6 +13,7 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.speech.RecognizerIntent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -29,6 +30,7 @@ import android.widget.Toast;
 
 import org.json.JSONObject;
 
+import java.util.ArrayList;
 import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -50,6 +52,7 @@ public class MainActivity extends Activity {
     private static final String BRIDGE_NAME = "DSHPocket";
     private static final int FILE_CHOOSER_REQUEST_CODE = 4301;
     private static final int QR_SCAN_REQUEST_CODE = 4302;
+    private static final int VOICE_INPUT_REQUEST_CODE = 4303;
 
     private WebView webView;
     private boolean pageReady = false;
@@ -57,6 +60,8 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> pendingFileChooserCallback = null;
     private CountDownLatch pendingScanLatch = null;
     private final AtomicReference<String> pendingScanResult = new AtomicReference<>("");
+    private CountDownLatch pendingVoiceLatch = null;
+    private final AtomicReference<String> pendingVoiceResult = new AtomicReference<>("");
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -116,7 +121,7 @@ public class MainActivity extends Activity {
         settings.setAllowContentAccess(false);
         settings.setAllowFileAccessFromFileURLs(true);
         settings.setAllowUniversalAccessFromFileURLs(true);
-        settings.setUserAgentString(settings.getUserAgentString() + " DSHPocketAndroid/1.2.9");
+        settings.setUserAgentString(settings.getUserAgentString() + " DSHPocketAndroid/1.2.10");
 
         target.addJavascriptInterface(new Bridge(), BRIDGE_NAME);
         target.setWebViewClient(new AppWebViewClient());
@@ -147,6 +152,18 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == VOICE_INPUT_REQUEST_CODE) {
+            String spoken = "";
+            if (resultCode == Activity.RESULT_OK && data != null) {
+                ArrayList<String> matches = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+                if (matches != null && !matches.isEmpty() && matches.get(0) != null) spoken = matches.get(0);
+            }
+            pendingVoiceResult.set(spoken);
+            CountDownLatch voiceLatch = pendingVoiceLatch;
+            pendingVoiceLatch = null;
+            if (voiceLatch != null) voiceLatch.countDown();
+            return;
+        }
         if (requestCode == QR_SCAN_REQUEST_CODE) {
             String scanned = "";
             if (resultCode == Activity.RESULT_OK && data != null) {
@@ -382,6 +399,43 @@ public class MainActivity extends Activity {
                 Thread.currentThread().interrupt();
             }
             String value = pendingScanResult.get();
+            return value == null ? "" : value;
+        }
+
+        @JavascriptInterface
+        public String startVoiceInput() {
+            final CountDownLatch latch = new CountDownLatch(1);
+            runOnUiThread(() -> {
+                if (pendingVoiceLatch != null) {
+                    latch.countDown();
+                    return;
+                }
+                pendingVoiceLatch = latch;
+                pendingVoiceResult.set("");
+                try {
+                    Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                    intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                    String language = Locale.getDefault().toLanguageTag();
+                    intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, language);
+                    intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, language);
+                    intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "说出你要发送的内容");
+                    intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+                    startActivityForResult(intent, VOICE_INPUT_REQUEST_CODE);
+                } catch (ActivityNotFoundException error) {
+                    pendingVoiceLatch = null;
+                    latch.countDown();
+                    Toast.makeText(MainActivity.this, "当前手机没有可用的语音识别服务", Toast.LENGTH_LONG).show();
+                } catch (Throwable error) {
+                    pendingVoiceLatch = null;
+                    latch.countDown();
+                }
+            });
+            try {
+                latch.await(180, TimeUnit.SECONDS);
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+            }
+            String value = pendingVoiceResult.get();
             return value == null ? "" : value;
         }
     }

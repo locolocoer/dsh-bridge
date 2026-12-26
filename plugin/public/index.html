@@ -234,11 +234,14 @@
             </button>
             <input id="fileInput" type="file" multiple hidden aria-hidden="true" tabindex="-1">
             <textarea id="composerInput" rows="1" placeholder="发消息给 DSH…" aria-label="消息内容" enterkeyhint="enter" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
+            <button id="voiceBtn" class="attach-btn voice-btn" type="button" aria-label="语音输入" title="语音输入" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg>
+            </button>
             <button id="sendBtn" class="send-btn" type="button" aria-label="发送消息" title="发送消息" disabled>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
             </button>
           </div>
-          <p class="composer-foot">消息会直接发送到电脑上的 DSH，并由它继续处理</p>
+          <p id="composerFoot" class="composer-foot">消息会直接发送到电脑上的 DSH，并由它继续处理</p>
         </div>
       </div>
     </section>

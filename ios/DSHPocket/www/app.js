@@ -206,7 +206,7 @@
       sendMode: 'queue', sendBusy: false, fromList: false, lastFetch: 0, awaitingSendSince: 0,
       lastPendingLen: 0, uploadDrafts: [], uploadInFlight: [],
     },
-    ui: { sheet: null, newCwd: '', projects: [], newBusy: false, scanBusy: false },
+    ui: { sheet: null, newCwd: '', projects: [], newBusy: false, scanBusy: false, voiceBusy: false, voiceRecognition: null },
     file: { open: false, ref: null, trigger: null, requestId: 0, loading: false, error: null, blob: null, blobUrl: '', text: '', downloadBusy: false },
     permissions: { sessionId: null, catalog: null, current: '', loading: false, error: null, pendingPreset: null, busy: false },
     approvals: [], approvalsAt: 0, approvalsFetchPromise: null, approvalBusy: false,
@@ -230,7 +230,7 @@
       'listScroll', 'sessionList', 'chatView', 'chatBackBtn', 'chatTitle', 'chatSub', 'chatSubText', 'stopBtn',
       'chatRefreshBtn', 'chatBanner', 'chatBannerText', 'chatBannerBtn', 'chatScroll', 'chatInner',
       'approvalPanel', 'approvalTool', 'approvalReason', 'approvalRejectBtn', 'approvalAllowBtn', 'approvalQueueText',
-      'composerModeRow', 'modeToggle', 'modeToggleText', 'queueHint', 'composerAttachments', 'attachBtn', 'fileInput', 'composerInput', 'sendBtn',
+      'composerModeRow', 'modeToggle', 'modeToggleText', 'queueHint', 'composerAttachments', 'attachBtn', 'fileInput', 'composerInput', 'voiceBtn', 'sendBtn', 'composerFoot',
       'permissionChip', 'permissionChipText',
       'sheetBackdrop', 'newSheet', 'newSheetCloseBtn', 'newProjectList', 'newProjectNote', 'newCancelBtn',
       'newCreateBtn', 'settingsSheet', 'settingsCloseBtn', 'settingsServerName', 'settingsDeviceName',
@@ -1310,7 +1310,7 @@
   function openModelSheet() {
     if (!state.config || !state.chat.id) return
     if (!supportsModels()) {
-      showToast('电脑端 DSH 需要重启并更新到 v1.2.9 后才能切换模型。')
+      showToast('电脑端 DSH 需要重启并更新到 v1.2.10 后才能切换模型。')
       return
     }
     openSheet('model')
@@ -1319,7 +1319,7 @@
   function openEffortSheet() {
     if (!state.config || !state.chat.id) return
     if (!supportsModels()) {
-      showToast('电脑端 DSH 需要重启并更新到 v1.2.9 后才能切换推理等级。')
+      showToast('电脑端 DSH 需要重启并更新到 v1.2.10 后才能切换推理等级。')
       return
     }
     var info = selectedModelForChat()
@@ -1450,7 +1450,7 @@
     if (!supported) {
       elements.quotaAccountName.textContent = '额度'
       elements.quotaAccountMeta.textContent = '需要重启并更新 DSH'
-      elements.quotaNote.textContent = '电脑端 DSH 需要完全退出并重新打开到 v1.2.9 后才能读取账号额度。'
+      elements.quotaNote.textContent = '电脑端 DSH 需要完全退出并重新打开到 v1.2.10 后才能读取账号额度。'
       return
     }
     if (!q.data) {
@@ -1530,7 +1530,7 @@
     elements.settingsServerName.textContent = (config.server && config.server.name) || '我的电脑'
     elements.settingsDeviceName.textContent = '此手机 · ' + ((config.device && config.device.name) || '已配对')
     elements.settingsUrl.textContent = config.baseUrl.replace(/^https?:\/\//, '')
-    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.2.9')
+    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.2.10')
     elements.settingsDshVersion.textContent = 'v' + ((config.server && config.server.dshVersion) || '—')
     elements.settingsDeviceId.textContent = (config.device && config.device.name) || '已配对'
     updateThemeControl()
@@ -3109,6 +3109,159 @@
     return parts.join('')
   }
 
+  /* ---------------- voice input ---------------- */
+
+  function speechRecognitionCtor() {
+    try { return window.SpeechRecognition || window.webkitSpeechRecognition || null } catch (error) { return null }
+  }
+
+  function canUseVoiceInput() {
+    if (window.DSHPocket) return typeof window.DSHPocket.startVoiceInput === 'function'
+    return Boolean(speechRecognitionCtor())
+  }
+
+  function captureVoiceBase() {
+    var input = elements.composerInput
+    return {
+      chatId: state.chat.id,
+      value: input.value,
+      start: input.selectionStart == null ? input.value.length : input.selectionStart,
+      end: input.selectionEnd == null ? input.value.length : input.selectionEnd,
+    }
+  }
+
+  function updateVoiceUi() {
+    if (!elements.voiceBtn) return
+    var supported = canUseVoiceInput()
+    elements.voiceBtn.hidden = !supported
+    elements.voiceBtn.disabled = Boolean(!supported || !state.config || !state.chat.id)
+    elements.voiceBtn.classList.toggle('is-listening', Boolean(state.ui.voiceBusy))
+    elements.voiceBtn.setAttribute('aria-label', state.ui.voiceBusy ? '正在听你说话，点击停止' : '语音输入')
+    elements.voiceBtn.title = state.ui.voiceBusy ? '正在听你说话…' : '语音输入'
+    if (elements.composerFoot) {
+      elements.composerFoot.textContent = state.ui.voiceBusy
+        ? '正在听你说话… 识别完成后会填入输入框，可编辑后发送'
+        : '消息会直接发送到电脑上的 DSH，并由它继续处理'
+    }
+  }
+
+  function insertVoiceTranscript(text, base) {
+    var value = String(text == null ? '' : text).replace(/\s+/g, ' ').trim()
+    if (!value) {
+      showToast('未识别到语音，请再试一次。')
+      return
+    }
+    if (!base || state.route.name !== 'chat' || state.chat.id !== base.chatId) {
+      showToast('已切换会话，语音内容未填入。')
+      return
+    }
+    var input = elements.composerInput
+    var current = input.value
+    var same = current === base.value
+    var start = same ? Math.min(base.start, current.length) : current.length
+    var end = same ? Math.min(base.end, current.length) : current.length
+    if (end < start) end = start
+    var before = current.slice(0, start)
+    var after = current.slice(end)
+    var insertion = value
+    if (before && !/\s$/.test(before) && /^[A-Za-z0-9]/.test(insertion)) insertion = ' ' + insertion
+    if (after && !/^\s/.test(after) && /[A-Za-z0-9]$/.test(insertion)) insertion += ' '
+    input.value = before + insertion + after
+    var caret = before.length + insertion.length
+    try { input.setSelectionRange(caret, caret) } catch (error) {}
+    if (state.chat.id) {
+      state.chat.drafts[state.chat.id] = input.value
+      saveStored(STORAGE.drafts, state.chat.drafts)
+    }
+    autosizeInput()
+    updateComposer()
+    showToast('语音已转成文字，可编辑后发送。')
+  }
+
+  function startBrowserVoice(base) {
+    var Recognition = speechRecognitionCtor()
+    if (!Recognition) {
+      showToast('当前浏览器不支持语音输入，请安装新版 DSH Pocket。')
+      return
+    }
+    var recognition
+    try { recognition = new Recognition() } catch (error) {
+      showToast('无法启动语音输入，请稍后重试。')
+      return
+    }
+    var text = ''
+    var done = false
+    state.ui.voiceBusy = true
+    state.ui.voiceRecognition = recognition
+    updateComposer()
+    recognition.lang = (navigator.language && /^zh/i.test(navigator.language)) ? navigator.language : 'zh-CN'
+    recognition.interimResults = true
+    recognition.continuous = false
+    recognition.maxAlternatives = 1
+    function finish(errorMessage) {
+      if (done) return
+      done = true
+      if (state.ui.voiceRecognition === recognition) state.ui.voiceRecognition = null
+      state.ui.voiceBusy = false
+      updateComposer()
+      if (errorMessage) showToast(errorMessage)
+      if (text.trim()) insertVoiceTranscript(text, base)
+      else if (!errorMessage) showToast('未识别到语音，请再试一次。')
+    }
+    recognition.onresult = function (event) {
+      var value = ''
+      for (var i = 0; i < event.results.length; i++) value += event.results[i][0].transcript
+      text = value
+    }
+    recognition.onerror = function (event) {
+      var code = event && event.error ? String(event.error) : ''
+      var message = code === 'not-allowed' || code === 'service-not-allowed'
+        ? '没有麦克风权限，请在浏览器设置中允许后重试。'
+        : code === 'no-speech' ? '没有听清，请再试一次。'
+          : code === 'aborted' ? '' : '语音识别没有成功，请重试。'
+      finish(message)
+    }
+    recognition.onend = function () {
+      if (!done) finish('')
+    }
+    try { recognition.start() } catch (error) {
+      finish('无法启动语音输入，请稍后重试。')
+    }
+  }
+
+  function toggleVoiceInput() {
+    if (!canUseVoiceInput()) return
+    if (state.ui.voiceBusy) {
+      if (state.ui.voiceRecognition) {
+        try { state.ui.voiceRecognition.stop() } catch (error) {}
+      }
+      return
+    }
+    if (!state.config || !state.chat.id) return
+    var base = captureVoiceBase()
+    if (window.DSHPocket && typeof window.DSHPocket.startVoiceInput === 'function') {
+      state.ui.voiceBusy = true
+      updateComposer()
+      Promise.resolve().then(function () {
+        return window.DSHPocket.startVoiceInput()
+      }).then(function (value) {
+        state.ui.voiceBusy = false
+        state.ui.voiceRecognition = null
+        updateComposer()
+        var text = value == null ? '' : String(value)
+        if (text.trim()) insertVoiceTranscript(text, base)
+        else showToast('未识别到语音，请再试一次。')
+      }).catch(function () {
+        state.ui.voiceBusy = false
+        state.ui.voiceRecognition = null
+        updateComposer()
+        showToast('语音输入失败，请检查麦克风与语音识别权限后重试。')
+      })
+      return
+    }
+    startBrowserVoice(base)
+  }
+
   function updateComposer() {
     var detail = state.chat.detail
     var running = Boolean(detail && detail.state && detail.state.running)
@@ -3129,6 +3282,7 @@
     if (elements.attachBtn) elements.attachBtn.disabled = Boolean(!state.config || !state.chat.id || state.chat.sendBusy)
     elements.sendBtn.classList.toggle('is-loading', Boolean(state.chat.sendBusy))
     elements.sendBtn.setAttribute('aria-busy', state.chat.sendBusy ? 'true' : 'false')
+    updateVoiceUi()
   }
 
   function renderChat() {
@@ -3657,6 +3811,7 @@
       if (!state.config || !state.chat.id || state.chat.sendBusy) return
       elements.fileInput.click()
     })
+    elements.voiceBtn.addEventListener('click', toggleVoiceInput)
     elements.fileInput.addEventListener('change', onAttachmentFileInputChange)
     elements.composerAttachments.addEventListener('click', function (event) {
       var remove = event.target.closest('[data-draft-remove]')
