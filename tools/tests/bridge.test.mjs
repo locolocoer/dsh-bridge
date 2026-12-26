@@ -290,7 +290,7 @@ try {
     assert.equal(all.body.sessions.length, 4)
   })
 
-  await test('detail normalizes messages and hides internal/runtime data', async () => {
+  await test('detail normalizes messages, hides reasoning, and exposes a tool progress timeline', async () => {
     const { response, body } = await json('/api/sessions/sess-1?limit=50', { headers })
     assert.equal(response.status, 200)
     assert.equal(body.session.title, '移动端会话实验')
@@ -300,9 +300,21 @@ try {
     assert.match(body.messages[1].text, /项目看起来很好/)
     const serialized = JSON.stringify(body)
     assert.ok(!serialized.includes('hidden chain'))
-    assert.ok(!serialized.includes('secret tool output'))
+    assert.ok(!serialized.includes('private chain'))
     assert.ok(!serialized.includes('system-reminder'))
     assert.equal(body.toolCalls.read, 1)
+    assert.equal(body.activity.kind, 'thinking')
+    assert.equal(body.progress.running, true)
+    assert.equal(body.progress.phase, 'thinking')
+    assert.equal(body.progress.entries.length, 1)
+    const tool = body.progress.entries[0]
+    assert.equal(tool.name, 'read')
+    assert.equal(tool.title, '读取 README.md')
+    assert.equal(tool.detail, 'README.md')
+    assert.equal(tool.status, 'done')
+    assert.equal(tool.durationMs, 99)
+    assert.equal(tool.output.preview, 'secret tool output')
+    assert.equal(tool.output.lines, 1)
     assert.equal(body.hasMore, true)
     assert.equal(body.nextBefore, 2)
     assert.equal(body.state.running, true)

@@ -9,6 +9,7 @@ import { MAX_FILE_BYTES, fileKind, mimeTypeForFile, scanFileReferences } from '.
 import {
   activityFrom,
   normalizeRecords,
+  progressFrom,
   summaryView,
 } from './normalize.js'
 import {
@@ -385,7 +386,7 @@ export class Bridge {
 
     this.packageDir = options.rootDir || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
     this.publicDir = path.join(this.packageDir, 'public')
-    this.version = options.version || '1.2.7'
+    this.version = options.version || '1.2.8'
     this.dshVersion = options.dshVersion || 'unknown'
     this.startedAt = Date.now()
     this.server = null
@@ -1325,6 +1326,7 @@ export class Bridge {
       oldestSeq: normalized.oldestSeq,
       nextBefore: normalized.oldestSeq ?? (Number.isFinite(Number(page.cursor)) ? Number(page.cursor) : null),
       activity: activityFrom(state, normalized),
+      progress: progressFrom(state, normalized),
       generatedAt: Date.now(),
     })
   }

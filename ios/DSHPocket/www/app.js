@@ -1306,7 +1306,7 @@
   function openModelSheet() {
     if (!state.config || !state.chat.id) return
     if (!supportsModels()) {
-      showToast('电脑端 DSH 需要重启并更新到 v1.2.7 后才能切换模型。')
+      showToast('电脑端 DSH 需要重启并更新到 v1.2.8 后才能切换模型。')
       return
     }
     openSheet('model')
@@ -1315,7 +1315,7 @@
   function openEffortSheet() {
     if (!state.config || !state.chat.id) return
     if (!supportsModels()) {
-      showToast('电脑端 DSH 需要重启并更新到 v1.2.7 后才能切换推理等级。')
+      showToast('电脑端 DSH 需要重启并更新到 v1.2.8 后才能切换推理等级。')
       return
     }
     var info = selectedModelForChat()
@@ -1446,7 +1446,7 @@
     if (!supported) {
       elements.quotaAccountName.textContent = '额度'
       elements.quotaAccountMeta.textContent = '需要重启并更新 DSH'
-      elements.quotaNote.textContent = '电脑端 DSH 需要完全退出并重新打开到 v1.2.7 后才能读取账号额度。'
+      elements.quotaNote.textContent = '电脑端 DSH 需要完全退出并重新打开到 v1.2.8 后才能读取账号额度。'
       return
     }
     if (!q.data) {
@@ -1526,7 +1526,7 @@
     elements.settingsServerName.textContent = (config.server && config.server.name) || '我的电脑'
     elements.settingsDeviceName.textContent = '此手机 · ' + ((config.device && config.device.name) || '已配对')
     elements.settingsUrl.textContent = config.baseUrl.replace(/^https?:\/\//, '')
-    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.2.7')
+    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.2.8')
     elements.settingsDshVersion.textContent = 'v' + ((config.server && config.server.dshVersion) || '—')
     elements.settingsDeviceId.textContent = (config.device && config.device.name) || '已配对'
     updateThemeControl()
@@ -2201,7 +2201,11 @@
     var sub = ''
     if (!detail && state.chat.error) sub = '读取失败'
     else if (!detail) sub = running ? 'DSH 正在处理…' : '正在读取对话'
-    else if (running) sub = activity && activity.kind === 'tool' ? '正在使用 ' + activity.name + '…' : 'DSH 正在思考与生成…'
+    else if (running) {
+      var currentTool = detail.progress && detail.progress.current
+      var currentLabel = currentTool && currentTool.title || activity && activity.title || activity && activity.name || '工具'
+      sub = activity && activity.kind === 'tool' ? '正在使用 ' + currentLabel + '…' : 'DSH 正在思考与生成…'
+    }
     else sub = (detail.session && detail.session.workspace) ? detail.session.workspace + ' · 已同步' : '对话已同步'
     elements.chatSubText.textContent = sub
     elements.chatSub.classList.toggle('is-running', running)
@@ -2225,6 +2229,7 @@
     return hashText(JSON.stringify({
       s: detail.state || null,
       a: detail.activity || null,
+      p: detail.progress || null,
       t: detail.session && detail.session.title,
       r: detail.session && detail.session.running,
       h: Boolean(detail.hasMore),
@@ -2954,6 +2959,87 @@
     ].join('')
   }
 
+  function activityDuration(ms) {
+    var value = Math.max(0, Number(ms) || 0)
+    if (value < 1000) return Math.round(value) + ' 毫秒'
+    var seconds = value / 1000
+    if (seconds < 60) return (seconds < 10 ? Math.round(seconds * 10) / 10 : Math.round(seconds)) + ' 秒'
+    var minutes = Math.floor(seconds / 60)
+    var rest = Math.round(seconds % 60)
+    if (rest === 60) { minutes += 1; rest = 0 }
+    if (minutes < 60) return minutes + ' 分 ' + String(rest).padStart(2, '0') + ' 秒'
+    return Math.floor(minutes / 60) + ' 小时 ' + String(minutes % 60).padStart(2, '0') + ' 分'
+  }
+
+  function activityIcon(status) {
+    if (status === 'running') return '<span class="activity-spin" aria-hidden="true"></span>'
+    if (status === 'error') return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg>'
+    return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>'
+  }
+
+  function activityEntryHtml(entry) {
+    var status = entry.status === 'running' ? 'running' : entry.status === 'error' ? 'error' : 'done'
+    var timeText = status === 'running' ? '运行中' : status === 'error' ? '失败' : (entry.durationMs != null ? activityDuration(entry.durationMs) : '完成')
+    var meta = []
+    if (entry.name) meta.push(entry.name)
+    if (entry.detail) meta.push(entry.detail)
+    var html = '<li class="activity-item is-' + status + '">'
+    html += '<div class="activity-line"><span class="activity-state">' + activityIcon(status) + '</span>'
+    html += '<span class="activity-title">' + esc(entry.title || entry.name || '工具') + '</span>'
+    html += '<span class="activity-time">' + esc(timeText) + '</span></div>'
+    if (meta.length) html += '<p class="activity-detail">' + esc(meta.join(' · ')) + '</p>'
+    var output = entry.output
+    if (output && output.preview) {
+      var firstLine = String(output.preview).split('\n').map(function (line) { return line.trim() }).find(function (line) { return line.length > 0 }) || ''
+      if (firstLine) html += '<p class="activity-snippet' + (status === 'error' ? ' is-error' : '') + '">' + esc(firstLine) + '</p>'
+      html += '<details class="activity-result"><summary>' + (status === 'error' ? '错误输出' : '查看输出') + ' · ' + (Number(output.lines) || 0) + ' 行' + (output.truncated ? ' · 已截断' : '') + '</summary>'
+      html += '<pre>' + esc(output.preview) + '</pre></details>'
+    }
+    html += '</li>'
+    return html
+  }
+
+  function activityHtml() {
+    var detail = state.chat.detail
+    var progress = detail && detail.progress
+    if (!progress) return ''
+    var entries = Array.isArray(progress.entries) ? progress.entries : []
+    var running = Boolean(progress.running || (detail.state && detail.state.running))
+    if (!entries.length && !running) return ''
+    var elapsed = Number(progress.elapsedMs) || 0
+    if (running && progress.startedAt) {
+      var live = Date.now() - Number(progress.startedAt)
+      if (isFinite(live) && live > elapsed) elapsed = live
+    }
+    var summary = []
+    if (progress.step != null) summary.push('第 ' + progress.step + ' 步')
+    var totalTools = Number(progress.totalToolCalls) || entries.length
+    if (totalTools > 0) summary.push(totalTools + ' 次工具')
+    if (elapsed > 0) summary.push('用时 ' + activityDuration(elapsed))
+    var omitted = Number(progress.omittedEarlier) || 0
+    var hasRunningEntry = entries.some(function (entry) { return entry && entry.status === 'running' })
+    var html = '<div class="typing-row activity-row">'
+    html += '<div class="assistant-avatar" aria-hidden="true">DSH</div>'
+    html += '<details class="activity-card' + (running ? ' is-running' : '') + '"' + (running ? ' open' : '') + '>'
+    html += '<summary class="activity-head">'
+    html += '<span class="activity-head-icon" aria-hidden="true">' + (running ? '<span class="activity-spin"></span>' : '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>') + '</span>'
+    html += '<span class="activity-heading"><span class="activity-kicker">' + (running ? 'DSH 正在执行' : '本轮处理记录') + '</span><span class="activity-summary">' + esc(summary.join(' · ') || '工具调用记录') + '</span></span>'
+    html += '<svg class="activity-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>'
+    html += '</summary>'
+    html += '<div class="activity-body">'
+    if (omitted > 0) html += '<p class="activity-more">更早的 ' + omitted + ' 个工具调用未显示</p>'
+    if (entries.length) {
+      html += '<ol class="activity-list">'
+      entries.forEach(function (entry) { if (entry) html += activityEntryHtml(entry) })
+      html += '</ol>'
+    }
+    if (running && !hasRunningEntry) {
+      html += '<div class="activity-live"><span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>模型正在思考下一步…</span></div>'
+    }
+    html += '</div></details></div>'
+    return html
+  }
+
   function typingHtml() {
     var detail = state.chat.detail
     if (!detail || !detail.state || !detail.state.running) return ''
@@ -3013,7 +3099,9 @@
       addDay(message.time)
       parts.push(messageHtml(message))
     })
-    if (running) parts.push(typingHtml())
+    var progressHtml = activityHtml()
+    if (progressHtml) parts.push(progressHtml)
+    else if (running) parts.push(typingHtml())
     return parts.join('')
   }
 
@@ -3114,6 +3202,8 @@
         state.chat.detail = Object.assign({}, previous, result, {
           messages: merged,
           session: previous.session,
+          progress: previous.progress || null,
+          activity: previous.activity || null,
           hasMore: Boolean(result.hasMore),
           nextBefore: result.nextBefore == null ? null : result.nextBefore,
         })
