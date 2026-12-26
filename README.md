@@ -30,7 +30,7 @@ GitHub 仓库：<https://github.com/locolocoer/dsh-bridge>
 - iOS 手动下载 ZIP：<https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.2.8/DSH-Pocket-iOS-1.2.8-unsigned.ipa.zip>
 - Android 手动下载 ZIP：<https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.2.8/DSH-Pocket-Android-1.2.8.apk.zip>
 
-`software-source.json` 已在 OSS 上实际发布并通过回读校验（v1.2.8 的 Publish OSS release 见验证记录）：`latestVersion: 1.2.8`、Bundle `cn.dsh.pocket`、`signed: false`、iOS `.ipa.bin` 与 Android `.apk.zip` 哈希全部一致。OSS 默认域名禁止直接下载 `.apk` / `.ipa`，所以对外提供 ZIP 包装；iOS 软件源下载地址指向同字节的 `.ipa.bin`。
+`software-source.json` 已在 OSS 上实际发布并通过回读校验（[Publish OSS release run 51933014280](https://github.com/locolocoer/dsh-bridge/actions/runs/51933014280)）：`latestVersion: 1.2.8`、Bundle `cn.dsh.pocket`、`signed: false`、iOS `.ipa.bin` 与 Android `.apk.zip` 哈希全部一致。OSS 默认域名禁止直接下载 `.apk` / `.ipa`，所以对外提供 ZIP 包装；iOS 软件源下载地址指向同字节的 `.ipa.bin`。
 
 > 这是**第三方软件源 JSON**，不是官方 Apple App Store 安装源。DSH Pocket 没有上架 App Store（`signed:false`、无 App Store Connect 记录）；官方查询 JSON `https://itunes.apple.com/lookup?bundleId=cn.dsh.pocket&country=cn` 当前返回 `resultCount: 0`。导入源后可以用轻松签/全能签/AltStore 等以你的 Apple ID 重签安装。
 
@@ -529,7 +529,8 @@ curl.exe -sS -o NUL -w "%{http_code}`n" https://fdx.flyingfry.cc/api/trpc/ping  
 - 用户反馈：发消息后手机端只能看到“在思考、调用工具”等笼统状态，可观测性不够。v1.2.8 新增 `progress` 工具活动时间线、手机端可展开的「DSH 正在执行 / 本轮处理记录」卡片（语义标题、输入摘要、状态、耗时、输出首行与可展开预览），不暴露隐藏 reasoning 正文。
 - 后端测试：`activity.test.mjs` **6 activity/progress checks passed**；`bridge.test.mjs` **19 checks passed**（会话详情包含 progress 条目；仍断言 private chain / system-reminder 不泄漏）。其余单元/对比度回归：files 6、uploads 8、approvals 9、questions 8、quota 5、models 7、pairing 5、对比度 42/42。
 - `ios-v1.2.8` 标签的 [Release 构建 run 51932636309](https://github.com/locolocoer/dsh-bridge/actions/runs/51932636309) **成功**并创建 GitHub Release。Android APK 1.2.8 (versionCode 17) 构建成功：**310,251 字节**，SHA-256 `F719D47E4F0F6F0FC206F0C93C3D73D646BBE38E37B051244BFFD1955F783290`。
-- 官方 [GitHub Release IPA](https://github.com/locolocoer/dsh-bridge/releases/download/ios-v1.2.8/DSH-Pocket-iOS-1.2.8-unsigned.ipa)：**451,434 字节，SHA-256 `841ED99A90A61999A2DB3AC3AFF858818993F3E8943A016DD0A3FBEB5A76A08B`**。Bundle `cn.dsh.pocket` **1.2.8 (17)**、arm64、无签名，`verify-ios-ipa.py` 全部通过。OSS 发布待填入。
+- 官方 [GitHub Release IPA](https://github.com/locolocoer/dsh-bridge/releases/download/ios-v1.2.8/DSH-Pocket-iOS-1.2.8-unsigned.ipa)：**451,434 字节，SHA-256 `841ED99A90A61999A2DB3AC3AFF858818993F3E8943A016DD0A3FBEB5A76A08B`**。Bundle `cn.dsh.pocket` **1.2.8 (17)**、arm64、无签名，`verify-ios-ipa.py` 全部通过。
+- **OSS 发布**：`oss-v1.2.8` 标签的 [Publish OSS release run 51933014280](https://github.com/locolocoer/dsh-bridge/actions/runs/51933014280) 全步骤成功。本地运行 `deploy/oss/verify_oss_release.py --version 1.2.8`：统一软件源、iOS/Android feeds、ZIP 包装、IPA `.ipa.bin`、图标和 20 张截图全部通过公网回读校验；`software-source.json` 当前 `latestVersion: 1.2.8`、`build: 17`、Android versionCode `17`。
 - 未覆盖：本轮 DSH 沙箱仍未运行 Edge 手机视口自动化；新进度卡片前端（运行中展开、完成后折叠、输出预览展开）待用户更新重启后真机确认。
 
 **1.2.7 验证记录（按消息来源路由审批与提问，取消 20 秒宽限）**：
