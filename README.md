@@ -30,7 +30,7 @@ GitHub 仓库：<https://github.com/locolocoer/dsh-bridge>
 - iOS 手动下载 ZIP：<https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.2.12/DSH-Pocket-iOS-1.2.12-unsigned.ipa.zip>
 - Android 手动下载 ZIP：<https://fryappstore.oss-cn-beijing.aliyuncs.com/dsh-pocket/v1.2.12/DSH-Pocket-Android-1.2.12.apk.zip>
 
-`software-source.json` 已在 OSS 上实际发布并通过回读校验（v1.2.12 的 Publish OSS release 见验证记录）：`latestVersion: 1.2.12`、Bundle `cn.dsh.pocket`、`signed: false`、iOS `.ipa.bin` 与 Android `.apk.zip` 哈希全部一致。OSS 默认域名禁止直接下载 `.apk` / `.ipa`，所以对外提供 ZIP 包装；iOS 软件源下载地址指向同字节的 `.ipa.bin`。
+`software-source.json` 已在 OSS 上实际发布并通过回读校验（[Publish OSS release run 52113779549](https://github.com/locolocoer/dsh-bridge/actions/runs/52113779549)）：`latestVersion: 1.2.12`、Bundle `cn.dsh.pocket`、`signed: false`、iOS `.ipa.bin` 与 Android `.apk.zip` 哈希全部一致。OSS 默认域名禁止直接下载 `.apk` / `.ipa`，所以对外提供 ZIP 包装；iOS 软件源下载地址指向同字节的 `.ipa.bin`。
 
 > 这是**第三方软件源 JSON**，不是官方 Apple App Store 安装源。DSH Pocket 没有上架 App Store（`signed:false`、无 App Store Connect 记录）；官方查询 JSON `https://itunes.apple.com/lookup?bundleId=cn.dsh.pocket&country=cn` 当前返回 `resultCount: 0`。导入源后可以用轻松签/全能签/AltStore 等以你的 Apple ID 重签安装。
 
@@ -585,7 +585,8 @@ curl.exe -sS -o NUL -w "%{http_code}`n" https://fdx.flyingfry.cc/api/trpc/ping  
 - 适配：`subagents.listDescendants` 列后代并用新的 `{kind:'subagent', parentSessionId, childSessionId, mode}` 地址调 `controller.events` 取子会话 progress；列表新增 `subagentsRunning`/`subagentsTotal` 滚动汇总；手机列表徽章、头部子智能体状态、默认展开的「子智能体正在工作」卡片（标签/当前工具与输入/步骤/最近 6 条工具活动）与父会话事件刷新；详见 [`docs/SUBAGENTS.md`](docs/SUBAGENTS.md)。
 - 后端/静态测试：`subagents.test.mjs` **6 subagent visibility checks passed**；全量回归 bridge 20、files 6、uploads 8、approvals 9、questions 8、activity 6、voice 6、quota 5、models 7、pairing 5、对比度 42/42 通过。
 - `ios-v1.2.12` 标签的 [Release 构建 run 52113430322](https://github.com/locolocoer/dsh-bridge/actions/runs/52113430322) **成功**并创建 GitHub Release。Android APK 1.2.12 (versionCode 21) 构建成功：**314,819 字节**，SHA-256 `AF5F1AB0921E31FB97E544FFBCCFD2905C32027DB50653781650DD55B62CF1B0`。
-- 官方 [GitHub Release IPA](https://github.com/locolocoer/dsh-bridge/releases/download/ios-v1.2.12/DSH-Pocket-iOS-1.2.12-unsigned.ipa)：**467,204 字节，SHA-256 `C3701375DA22270C58CD97E08C22EA5623702BEBDEBA26188A697AF3FEE0308B`**。Bundle `cn.dsh.pocket` **1.2.12 (21)**、arm64、无签名，`verify-ios-ipa.py` 全部通过。OSS 发布待填入。
+- 官方 [GitHub Release IPA](https://github.com/locolocoer/dsh-bridge/releases/download/ios-v1.2.12/DSH-Pocket-iOS-1.2.12-unsigned.ipa)：**467,204 字节，SHA-256 `C3701375DA22270C58CD97E08C22EA5623702BEBDEBA26188A697AF3FEE0308B`**。Bundle `cn.dsh.pocket` **1.2.12 (21)**、arm64、无签名，`verify-ios-ipa.py` 全部通过。
+- **OSS 发布**：`oss-v1.2.12` 标签的 [Publish OSS release run 52113779549](https://github.com/locolocoer/dsh-bridge/actions/runs/52113779549) 全步骤成功。本地运行 `deploy/oss/verify_oss_release.py --version 1.2.12`：统一软件源、iOS/Android feeds、ZIP 包装、IPA `.ipa.bin`、图标和 20 张截图全部通过公网回读校验；`software-source.json` 当前 `latestVersion: 1.2.12`、`build: 21`、Android versionCode `21`。
 - 未覆盖：本轮无法在加载新桥接前直接验证 DSH 0.4 子会话地址的实际读取（已由源码与实机 409 证据确认，新桥接需 DSH 完全重启后生效）；手机端新卡片尚未自动化截图/真机确认。
 
 **1.2.11 验证记录（语音输入自动标点）**：
