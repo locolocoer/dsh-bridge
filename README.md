@@ -584,7 +584,8 @@ curl.exe -sS -o NUL -w "%{http_code}`n" https://fdx.flyingfry.cc/api/trpc/ping  
 - 现场检查：DSH 已升级到 **0.4.0-rc.1**（桥接仍为 1.2.11）。通过临时配对设备读取实机 `/api/sessions?all=1` 发现 47 个子智能体会话；主会话 `session-08009998…` 的 `state.running=false`，而子会话 `a54d015f…`（descriptor label「实现数据备份恢复 P0」）仍在运行、`running=true`。旧桥接读该子会话详情返回 HTTP 409 `session/agent-busy` / “subagent Sessions require their durable parent address”。探针设备已撤销。
 - 适配：`subagents.listDescendants` 列后代并用新的 `{kind:'subagent', parentSessionId, childSessionId, mode}` 地址调 `controller.events` 取子会话 progress；列表新增 `subagentsRunning`/`subagentsTotal` 滚动汇总；手机列表徽章、头部子智能体状态、默认展开的「子智能体正在工作」卡片（标签/当前工具与输入/步骤/最近 6 条工具活动）与父会话事件刷新；详见 [`docs/SUBAGENTS.md`](docs/SUBAGENTS.md)。
 - 后端/静态测试：`subagents.test.mjs` **6 subagent visibility checks passed**；全量回归 bridge 20、files 6、uploads 8、approvals 9、questions 8、activity 6、voice 6、quota 5、models 7、pairing 5、对比度 42/42 通过。
-- Android APK 1.2.12 (versionCode 21) 构建成功：**314,819 字节**，SHA-256 `AF5F1AB0921E31FB97E544FFBCCFD2905C32027DB50653781650DD55B62CF1B0`；iOS Actions 与 OSS 发布待填入。
+- `ios-v1.2.12` 标签的 [Release 构建 run 52113430322](https://github.com/locolocoer/dsh-bridge/actions/runs/52113430322) **成功**并创建 GitHub Release。Android APK 1.2.12 (versionCode 21) 构建成功：**314,819 字节**，SHA-256 `AF5F1AB0921E31FB97E544FFBCCFD2905C32027DB50653781650DD55B62CF1B0`。
+- 官方 [GitHub Release IPA](https://github.com/locolocoer/dsh-bridge/releases/download/ios-v1.2.12/DSH-Pocket-iOS-1.2.12-unsigned.ipa)：**467,204 字节，SHA-256 `C3701375DA22270C58CD97E08C22EA5623702BEBDEBA26188A697AF3FEE0308B`**。Bundle `cn.dsh.pocket` **1.2.12 (21)**、arm64、无签名，`verify-ios-ipa.py` 全部通过。OSS 发布待填入。
 - 未覆盖：本轮无法在加载新桥接前直接验证 DSH 0.4 子会话地址的实际读取（已由源码与实机 409 证据确认，新桥接需 DSH 完全重启后生效）；手机端新卡片尚未自动化截图/真机确认。
 
 **1.2.11 验证记录（语音输入自动标点）**：
