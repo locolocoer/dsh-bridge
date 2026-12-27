@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { createBridge } from './src/bridge.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-let packageVersion = '1.2.11'
+let packageVersion = '1.2.12'
 try {
   packageVersion = JSON.parse(fs.readFileSync(path.join(here, 'package.json'), 'utf8')).version || packageVersion
 } catch {}
@@ -27,6 +27,23 @@ function readDshVersion() {
 function idOf(value) {
   if (typeof value === 'string') return value
   return value?.sessionId || value?.header?.id || value?.id || value?.agent?.id || value?.agent?.session?.id || null
+}
+
+function parentSessionIdOf(value) {
+  if (!value || typeof value !== 'object') return null
+  const candidates = [
+    value.header?.parentSession,
+    value.session?.header?.parentSession,
+    value.agent?.session?.header?.parentSession,
+    value.agent?.header?.parentSession,
+    value.summary?.parentSessionId,
+    value.parentSessionId,
+    value.parentSession,
+  ]
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && candidate) return candidate
+  }
+  return null
 }
 
 export const name = 'dsh-pocket-bridge'
@@ -53,14 +70,20 @@ export function apply(ctx, config = {}) {
       if (!disposed) console.error(`[dsh-pocket] failed to start bridge: ${error?.message || error}`)
     })
 
+    const parentBySession = new Map()
     const notify = (value, reason) => {
       try {
-        bridge?.notifyChanged(idOf(value), reason)
+        const id = idOf(value)
+        bridge?.notifyChanged(id, reason)
+        const parent = parentSessionIdOf(value) || (id ? parentBySession.get(String(id)) : null)
+        if (parent) bridge?.notifyChanged(parent, reason)
       } catch {}
     }
     const disposers = [
       ctx.on('session/event', (session, event) => {
         const sessionId = idOf(session)
+        const parentId = parentSessionIdOf(session)
+        if (parentId && sessionId) parentBySession.set(String(sessionId), parentId)
         try { bridge?.observeSessionEvent(sessionId, event) } catch {}
         notify(sessionId, event?.type || 'session/event')
       }),

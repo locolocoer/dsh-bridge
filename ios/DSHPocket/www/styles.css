@@ -375,6 +375,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visib
 .session-preview { display: -webkit-box; margin: .1875rem 0 0; overflow: hidden; color: var(--text-2); font-size: .9375rem; line-height: 1.45; word-break: break-word; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .status-badge { display: inline-flex; align-items: center; gap: .3125rem; height: 1.375rem; padding: 0 .5rem; border-radius: 999px; background: var(--running-bg); color: var(--running); font-size: .75rem; font-weight: 600; white-space: nowrap; }
 .status-badge i { width: .375rem; height: .375rem; border-radius: 50%; background: var(--running); animation: breathe 1.8s infinite; }
+.subagent-badge { background: var(--accent-soft); color: var(--accent); }
+.subagent-badge i { background: var(--accent); animation: dot 1.2s ease-in-out infinite; }
 .soft-badge { display: inline-flex; align-items: center; height: 1.375rem; padding: 0 .5rem; border-radius: 999px; background: var(--fill); color: var(--text-2); font-size: .75rem; font-weight: 500; white-space: nowrap; }
 .session-chevron { flex: 0 0 auto; align-self: center; width: .875rem; height: .875rem; fill: none; stroke: var(--text-3); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: .7; }
 .list-empty { display: flex; flex-direction: column; align-items: center; padding: 3rem 1rem 1.5rem; text-align: center; }
@@ -510,6 +512,20 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visib
 .activity-live { display: flex; align-items: center; gap: .4375rem; padding: .5rem 0 .25rem; color: var(--text-2); font-size: .75rem; line-height: 1.45; }
 .activity-spin { display: inline-block; width: .875rem; height: .875rem; border: 2px solid var(--border-strong); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
 .activity-row .activity-spin { width: .75rem; height: .75rem; border-width: 1.5px; }
+.subagents-row { margin-top: .375rem; align-items: flex-start; }
+.subagent-item { padding: .625rem 0; border-bottom: 1px solid var(--separator); }
+.subagent-item:last-child { border-bottom: 0; padding-bottom: .375rem; }
+.subagent-line { display: flex; align-items: flex-start; gap: .5rem; }
+.subagent-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: .0625rem; }
+.subagent-title { color: var(--text); font-size: .8125rem; font-weight: 650; line-height: 1.4; overflow-wrap: anywhere; }
+.subagent-item.is-running .subagent-title { color: var(--running); }
+.subagent-meta { color: var(--text-3); font: 500 .6875rem/1.4 var(--font-mono); overflow-wrap: anywhere; }
+.subagent-now { margin: .3125rem 0 0 1.4375rem; color: var(--text-2); font-size: .75rem; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }
+.subagent-now.is-running { color: var(--text); }
+.subagent-activity { margin-left: 1.4375rem; }
+.subagent-activity .activity-list { margin-top: .25rem; border-top: 1px solid var(--separator); }
+.subagent-activity .activity-item { padding: .375rem 0; }
+.subagent-activity .activity-detail { font-size: .6875rem; }
 .chat-empty { display: flex; flex-direction: column; align-items: center; padding: 3rem 1.25rem 2rem; text-align: center; }
 .chat-empty-art { width: 5rem; height: 5rem; margin-bottom: 1rem; display: grid; place-items: center; border: 1px solid var(--border); border-radius: 1.25rem; background: var(--accent-soft); color: var(--accent); }
 .chat-empty-art svg { width: 2.25rem; height: 2.25rem; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }

@@ -814,7 +814,7 @@
         groups.push(group)
       }
       group.sessions.push(session)
-      if (session.running) group.running += 1
+      if (session.running || Number(session.subagentsRunning) > 0) group.running += 1
       var updatedAt = Number(session.updatedAt) || 0
       if (updatedAt > group.latestAt) group.latestAt = updatedAt
       if (!group.path && session.cwd) group.path = session.cwd
@@ -832,12 +832,15 @@
   function sessionCard(session, index) {
     var title = sessionTitle(session)
     var preview = sessionPreview(session)
+    var subagentsRunning = Number(session.subagentsRunning) || 0
+    var active = Boolean(session.running || subagentsRunning > 0)
     var badges = ''
     if (session.running) badges += '<span class="status-badge"><i></i>运行中</span>'
+    if (subagentsRunning > 0) badges += '<span class="status-badge subagent-badge"><i></i>子智能体 ' + subagentsRunning + ' 运行中</span>'
     if (session.origin === 'rewind') badges += '<span class="soft-badge">分支</span>'
     else if (session.origin === 'side') badges += '<span class="soft-badge">旁支</span>'
     return [
-      '<button type="button" class="session-card' + (session.running ? ' is-running' : '') + '" data-session-id="' + esc(session.id) + '" aria-label="打开会话：' + esc(title) + '" style="animation-delay:' + Math.min(index * 35, 210) + 'ms">',
+      '<button type="button" class="session-card' + (active ? ' is-running' : '') + '" data-session-id="' + esc(session.id) + '" aria-label="打开会话：' + esc(title) + '" style="animation-delay:' + Math.min(index * 35, 210) + 'ms">',
       '  <span class="session-body">',
       '    <span class="session-meta">',
       badges ? '      <span class="session-badges">' + badges + '</span>' : '      <span class="session-badges"></span>',
@@ -935,7 +938,7 @@
   function renderList() {
     if (!elements.sessionList) return
     var all = state.sessions || []
-    var running = all.filter(function (session) { return session.running }).length
+    var running = all.filter(function (session) { return session.running || Number(session.subagentsRunning) > 0 }).length
     var allGroups = sessionGroups(all)
     var totalsByWorkspace = {}
     allGroups.forEach(function (group) { totalsByWorkspace[group.key] = group.sessions.length })
@@ -957,7 +960,7 @@
     elements.clearSearchBtn.hidden = !state.query
     var query = state.query.trim().toLowerCase()
     var filtered = all.filter(function (session) {
-      if (state.filter === 'running' && !session.running) return false
+      if (state.filter === 'running' && !session.running && !(Number(session.subagentsRunning) > 0)) return false
       if (!query) return true
       return [session.title, session.preview, session.workspace, session.cwd].some(function (part) {
         return String(part || '').toLowerCase().indexOf(query) >= 0
@@ -1310,7 +1313,7 @@
   function openModelSheet() {
     if (!state.config || !state.chat.id) return
     if (!supportsModels()) {
-      showToast('电脑端 DSH 需要重启并更新到 v1.2.11 后才能切换模型。')
+      showToast('电脑端 DSH 需要重启并更新到 v1.2.12 后才能切换模型。')
       return
     }
     openSheet('model')
@@ -1319,7 +1322,7 @@
   function openEffortSheet() {
     if (!state.config || !state.chat.id) return
     if (!supportsModels()) {
-      showToast('电脑端 DSH 需要重启并更新到 v1.2.11 后才能切换推理等级。')
+      showToast('电脑端 DSH 需要重启并更新到 v1.2.12 后才能切换推理等级。')
       return
     }
     var info = selectedModelForChat()
@@ -1450,7 +1453,7 @@
     if (!supported) {
       elements.quotaAccountName.textContent = '额度'
       elements.quotaAccountMeta.textContent = '需要重启并更新 DSH'
-      elements.quotaNote.textContent = '电脑端 DSH 需要完全退出并重新打开到 v1.2.11 后才能读取账号额度。'
+      elements.quotaNote.textContent = '电脑端 DSH 需要完全退出并重新打开到 v1.2.12 后才能读取账号额度。'
       return
     }
     if (!q.data) {
@@ -1530,7 +1533,7 @@
     elements.settingsServerName.textContent = (config.server && config.server.name) || '我的电脑'
     elements.settingsDeviceName.textContent = '此手机 · ' + ((config.device && config.device.name) || '已配对')
     elements.settingsUrl.textContent = config.baseUrl.replace(/^https?:\/\//, '')
-    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.2.11')
+    elements.settingsBridgeVersion.textContent = 'v' + ((config.server && config.server.bridgeVersion) || '1.2.12')
     elements.settingsDshVersion.textContent = 'v' + ((config.server && config.server.dshVersion) || '—')
     elements.settingsDeviceId.textContent = (config.device && config.device.name) || '已配对'
     updateThemeControl()
@@ -2201,6 +2204,8 @@
     var title = (detail && detail.session && detail.session.title) || (cached && cached.title) || '会话'
     elements.chatTitle.textContent = title
     var running = detail ? Boolean(detail.state && detail.state.running) : Boolean(cached && cached.running)
+    var subagents = detail && Array.isArray(detail.subagents) ? detail.subagents : []
+    var subagentsRunning = subagents.filter(function (item) { return item && item.running }).length
     var activity = detail && detail.activity
     var sub = ''
     if (!detail && state.chat.error) sub = '读取失败'
@@ -2210,9 +2215,10 @@
       var currentLabel = currentTool && currentTool.title || activity && activity.title || activity && activity.name || '工具'
       sub = activity && activity.kind === 'tool' ? '正在使用 ' + currentLabel + '…' : 'DSH 正在思考与生成…'
     }
+    else if (subagentsRunning > 0) sub = subagentsRunning + ' 个子智能体正在工作…'
     else sub = (detail.session && detail.session.workspace) ? detail.session.workspace + ' · 已同步' : '对话已同步'
     elements.chatSubText.textContent = sub
-    elements.chatSub.classList.toggle('is-running', running)
+    elements.chatSub.classList.toggle('is-running', Boolean(running || subagentsRunning > 0))
     elements.stopBtn.hidden = !running
     renderPermissionChip()
     renderModelControls()
@@ -2234,6 +2240,8 @@
       s: detail.state || null,
       a: detail.activity || null,
       p: detail.progress || null,
+      sg: detail.subagents || null,
+      sgR: detail.subagentsRunning == null ? null : detail.subagentsRunning,
       t: detail.session && detail.session.title,
       r: detail.session && detail.session.running,
       h: Boolean(detail.hasMore),
@@ -3044,6 +3052,91 @@
     return html
   }
 
+  function subagentDisplayName(item) {
+    return item.label || item.path || item.name || ('子智能体 ' + String(item.id || '').slice(0, 8))
+  }
+
+  function subagentNowText(item) {
+    var running = Boolean(item.running)
+    var progress = item.progress || null
+    if (running) {
+      if (progress && progress.current) {
+        var current = progress.current
+        var detail = current.detail || ''
+        if (!detail && Array.isArray(progress.entries)) {
+          var match = progress.entries.filter(function (entry) { return entry && entry.id === current.id })[0]
+          if (match && match.detail) detail = match.detail
+        }
+        return '正在执行：' + (current.title || current.name || '工具') + (detail ? ' · ' + detail : '')
+      }
+      if (item.activity && item.activity.kind === 'tool') {
+        return '正在使用工具：' + (item.activity.name || '工具') + (item.activity.title ? ' · ' + item.activity.title : '')
+      }
+      return '正在思考下一步…'
+    }
+    if (item.preview) return item.preview
+    if (progress && Array.isArray(progress.entries) && progress.entries.length) {
+      var last = progress.entries[progress.entries.length - 1]
+      return (last.title || last.name || '工具') + (last.detail ? ' · ' + last.detail : '')
+    }
+    return ''
+  }
+
+  function subagentEntryHtml(item) {
+    var running = Boolean(item.running)
+    var progress = item.progress || null
+    var label = subagentDisplayName(item)
+    var meta = []
+    if (item.name && item.name !== label) meta.push(item.name)
+    else if (!item.name && item.path && item.path !== label) meta.push(item.path)
+    meta.push(running ? '运行中' : '已结束')
+    if (progress && progress.step != null) meta.push('第 ' + progress.step + ' 步')
+    var toolCount = progress ? Number(progress.totalToolCalls) || (Array.isArray(progress.entries) ? progress.entries.length : 0) : 0
+    if (toolCount > 0) meta.push(toolCount + ' 次工具')
+    if (!running && item.updatedAt) meta.push('最后活动 ' + relativeTime(item.updatedAt))
+    var html = '<div class="subagent-item' + (running ? ' is-running' : '') + '">'
+    html += '<div class="subagent-line"><span class="activity-state" aria-hidden="true">' + activityIcon(running ? 'running' : 'done') + '</span>'
+    html += '<span class="subagent-main"><span class="subagent-title">' + esc(label) + '</span><span class="subagent-meta">' + esc(meta.join(' · ')) + '</span></span></div>'
+    var now = subagentNowText(item)
+    if (now) html += '<p class="subagent-now' + (running ? ' is-running' : '') + '">' + esc(now) + '</p>'
+    if (progress && Array.isArray(progress.entries) && progress.entries.length) {
+      var entries = progress.entries.slice(-6)
+      html += '<details class="activity-result subagent-activity"><summary>最近活动 · ' + entries.length + ' 条工具调用</summary>'
+      html += '<ol class="activity-list">'
+      entries.forEach(function (entry) { if (entry) html += activityEntryHtml(entry) })
+      html += '</ol></details>'
+    }
+    html += '</div>'
+    return html
+  }
+
+  function subagentsCardHtml() {
+    var detail = state.chat.detail
+    var items = detail && Array.isArray(detail.subagents) ? detail.subagents : []
+    if (!items.length) return ''
+    var runningCount = items.filter(function (item) { return item && item.running }).length
+    var total = Number(detail.subagentsTotal) || items.length
+    var brief = []
+    if (runningCount > 0) brief.push(runningCount + ' 个运行中')
+    var ended = items.length - runningCount
+    if (ended > 0) brief.push(ended + ' 个已结束')
+    if (total > items.length) brief.push('共 ' + total + ' 个')
+    var icon = runningCount > 0
+      ? '<span class="activity-spin"></span>'
+      : '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="8" r="2.5"/><path d="M3 19c0-3 2.2-5 5-5s5 2 5 5M16 7h5M16 12h5M16 17h3"/></svg>'
+    var html = '<div class="typing-row subagents-row">'
+    html += '<div class="assistant-avatar" aria-hidden="true">DSH</div>'
+    html += '<details class="activity-card subagents-card' + (runningCount > 0 ? ' is-running' : '') + '"' + (runningCount > 0 ? ' open' : '') + '>'
+    html += '<summary class="activity-head">'
+    html += '<span class="activity-head-icon" aria-hidden="true">' + icon + '</span>'
+    html += '<span class="activity-heading"><span class="activity-kicker">' + (runningCount > 0 ? '子智能体正在工作' : '子智能体最近任务') + '</span><span class="activity-summary">' + esc(brief.join(' · ') || items.length + ' 个') + '</span></span>'
+    html += '<svg class="activity-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>'
+    html += '</summary><div class="activity-body">'
+    items.forEach(function (item) { if (item) html += subagentEntryHtml(item) })
+    html += '</div></details></div>'
+    return html
+  }
+
   function typingHtml() {
     var detail = state.chat.detail
     if (!detail || !detail.state || !detail.state.running) return ''
@@ -3105,7 +3198,9 @@
     })
     var progressHtml = activityHtml()
     if (progressHtml) parts.push(progressHtml)
-    else if (running) parts.push(typingHtml())
+    var subagentsHtml = subagentsCardHtml()
+    if (subagentsHtml) parts.push(subagentsHtml)
+    if (running && !progressHtml) parts.push(typingHtml())
     return parts.join('')
   }
 
@@ -3383,6 +3478,9 @@
           session: previous.session,
           progress: previous.progress || null,
           activity: previous.activity || null,
+          subagents: previous.subagents || [],
+          subagentsRunning: previous.subagentsRunning || 0,
+          subagentsTotal: previous.subagentsTotal || 0,
           hasMore: Boolean(result.hasMore),
           nextBefore: result.nextBefore == null ? null : result.nextBefore,
         })
@@ -3628,7 +3726,12 @@
         renderChat()
         if (near) scrollChatBottom(false)
       }
-      var running = Boolean(state.chat.detail && state.chat.detail.state && state.chat.detail.state.running)
+      var currentDetail = state.chat.detail
+      var running = Boolean(currentDetail && (
+        (currentDetail.state && currentDetail.state.running)
+        || (currentDetail.progress && currentDetail.progress.running)
+        || (Array.isArray(currentDetail.subagents) && currentDetail.subagents.some(function (item) { return item && item.running }))
+      ))
       var hasPending = state.chat.pending.length > 0
       var idle = (running || hasPending) ? (state.sse.connected ? 3500 : 1800) : (state.sse.connected ? 15000 : 7000)
       if (now - (state.chat.lastFetch || 0) > idle) loadChat(state.chat.id, { silent: true })

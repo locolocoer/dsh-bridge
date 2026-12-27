@@ -562,7 +562,7 @@ export function progressFrom(state, normalized) {
     totalToolCalls: progress.totalToolCalls || entries.length,
     omittedEarlier: progress.omittedEarlier || 0,
     phase: running ? (active ? 'tool' : 'thinking') : 'idle',
-    current: active ? { id: active.id, name: active.name, title: active.title, step: active.step, startedAt: active.startedAt } : null,
+    current: active ? { id: active.id, name: active.name, title: active.title, detail: active.detail || '', step: active.step, startedAt: active.startedAt } : null,
     entries,
   }
 }

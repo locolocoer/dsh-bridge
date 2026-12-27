@@ -235,6 +235,34 @@ function validateQuestionAnswers(questions, rawAnswers) {
   return { ok: true, answer: { answers } }
 }
 
+function rollupSubagentCounts(raw, archived = new Set()) {
+  const byId = new Map()
+  const parentOf = new Map()
+  for (const summary of raw || []) {
+    if (!summary || typeof summary !== 'object') continue
+    const id = String(summary.sessionId || '')
+    if (!id) continue
+    byId.set(id, summary)
+    if (summary.parentSessionId) parentOf.set(id, String(summary.parentSessionId))
+  }
+  const counts = new Map()
+  for (const summary of byId.values()) {
+    if (summary.origin !== 'subagent' || !summary.parentSessionId) continue
+    if (archived.has(String(summary.sessionId))) continue
+    let parent = parentOf.get(String(summary.sessionId)) || String(summary.parentSessionId)
+    const seen = new Set()
+    while (parent && !seen.has(parent)) {
+      seen.add(parent)
+      const count = counts.get(parent) || { total: 0, running: 0 }
+      count.total += 1
+      if (summary.running) count.running += 1
+      counts.set(parent, count)
+      parent = parentOf.get(parent) || ''
+    }
+  }
+  return counts
+}
+
 function nowIso() {
   return new Date().toISOString()
 }
@@ -367,6 +395,7 @@ export class Bridge {
     this.deepseekAccount = options.deepseekAccount || (typeof this.ctx?.get === 'function' ? this.ctx.get('deepseekAccount') : null) || this.ctx?.deepseekAccount || null
     this.modelController = options.modelController || (typeof this.ctx?.get === 'function' ? this.ctx.get('modelController') : null) || this.ctx?.modelController || null
     this.workspaceRegistry = options.workspaceRegistry || (typeof this.ctx?.get === 'function' ? this.ctx.get('workspaceRegistry') : null) || this.ctx?.workspaceRegistry || null
+    this.subagents = options.subagents || null
     this.maxUploadBytes = Number.isFinite(options.maxUploadBytes) && options.maxUploadBytes > 0 ? options.maxUploadBytes : MAX_UPLOAD_BYTES
     this.maxImageUploadBytes = Number.isFinite(options.maxImageUploadBytes) && options.maxImageUploadBytes > 0 ? options.maxImageUploadBytes : MAX_IMAGE_UPLOAD_BYTES
 
@@ -387,7 +416,7 @@ export class Bridge {
 
     this.packageDir = options.rootDir || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
     this.publicDir = path.join(this.packageDir, 'public')
-    this.version = options.version || '1.2.11'
+    this.version = options.version || '1.2.12'
     this.dshVersion = options.dshVersion || 'unknown'
     this.startedAt = Date.now()
     this.server = null
@@ -1086,6 +1115,80 @@ export class Bridge {
     return archived
   }
 
+  subagentService() {
+    if (this.subagents) return this.subagents
+    try {
+      return (typeof this.ctx?.get === 'function' ? this.ctx.get('subagents') : null) || this.ctx?.subagents || null
+    } catch {
+      return null
+    }
+  }
+
+  async collectSubagents(rootSessionId, signal, summaries) {
+    const service = this.subagentService()
+    if (!service || typeof service.listDescendants !== 'function') return { total: 0, running: 0, subagents: [] }
+    let descendants
+    try {
+      descendants = await service.listDescendants(rootSessionId, signal)
+    } catch {
+      return { total: 0, running: 0, subagents: [] }
+    }
+    if (!Array.isArray(descendants)) return { total: 0, running: 0, subagents: [] }
+    const summaryById = new Map((summaries || []).map((summary) => [String(summary.sessionId), summary]))
+    const now = Date.now()
+    const rows = []
+    for (const entry of descendants) {
+      if (!entry || entry.kind !== 'child' || entry.mode === 'external') continue
+      const id = entry.id === undefined || entry.id === null ? '' : String(entry.id)
+      if (!id) continue
+      const summary = summaryById.get(id)
+      const updatedAt = Number(summary?.updatedAt) || 0
+      const running = Boolean(summary?.running)
+      if (!running && updatedAt < now - 24 * 60 * 60 * 1000) continue
+      rows.push({ entry, summary, running, updatedAt })
+    }
+    rows.sort((a, b) => (Number(b.running) - Number(a.running)) || (b.updatedAt - a.updatedAt))
+    const selected = rows.slice(0, 12)
+    const subagents = await Promise.all(selected.map(async (row) => {
+      const entry = row.entry
+      const id = String(entry.id)
+      const parentId = typeof entry.parentId === 'string' ? entry.parentId : ''
+      const mode = entry.mode === 'continuable' || entry.mode === 'one-shot' || entry.mode === 'unknown' ? entry.mode : 'unknown'
+      const result = {
+        id,
+        parentId,
+        depth: Number(entry.depth) || 1,
+        name: typeof entry.name === 'string' && entry.name ? entry.name : null,
+        label: typeof entry.label === 'string' && entry.label ? entry.label : null,
+        path: typeof entry.path === 'string' && entry.path ? entry.path : null,
+        mode,
+        running: row.running,
+        hasChildren: Boolean(entry.hasChildren),
+        updatedAt: row.updatedAt || null,
+        activity: null,
+        progress: null,
+        preview: '',
+      }
+      try {
+        const page = await this.controller.events({
+          address: { kind: 'subagent', parentSessionId: parentId, childSessionId: id, mode },
+          maxMessages: 60,
+          turnWindow: { minMessages: 20, minTurns: 1 },
+        }, signal)
+        const normalized = normalizeRecords(page?.records || [])
+        const fakeState = { running: row.running }
+        result.progress = progressFrom(fakeState, normalized)
+        result.activity = activityFrom(fakeState, normalized)
+        if (normalized.preview) result.preview = normalized.preview
+        else if (row.summary?.preview && row.summary.preview !== '打开查看对话') result.preview = String(row.summary.preview).slice(0, 500)
+      } catch {
+        if (row.summary?.preview && row.summary.preview !== '打开查看对话') result.preview = String(row.summary.preview).slice(0, 500)
+      }
+      return result
+    }))
+    return { total: rows.length, running: rows.filter((row) => row.running).length, subagents }
+  }
+
   async handleApi(req, res, url, pathname, method, device) {
     if (pathname === '/api/me') {
       if (method !== 'GET') return sendJson(res, 405, { error: 'method_not_allowed' })
@@ -1105,8 +1208,17 @@ export class Bridge {
           const includeAll = url.searchParams.get('all') === '1'
           const archived = this.archivedSessionIdSet()
           const visible = raw.filter((summary) => !archived.has(String(summary.sessionId)) && (includeAll || (!summary.blank && summary.origin !== 'subagent')))
+          const subagentCounts = rollupSubagentCounts(raw, archived)
           const sessions = visible
-            .map((summary) => summaryView(summary, this.store.getPreview(String(summary.sessionId))))
+            .map((summary) => {
+              const view = summaryView(summary, this.store.getPreview(String(summary.sessionId)))
+              const count = subagentCounts.get(view.id)
+              if (count && count.total) {
+                view.subagentsRunning = count.running
+                view.subagentsTotal = count.total
+              }
+              return view
+            })
             .sort((a, b) => b.updatedAt - a.updatedAt)
             .slice(0, 400)
           this.queuePreviewPrefetch(visible)
@@ -1324,6 +1436,7 @@ export class Bridge {
     this.decorateAttachments(sessionId, normalized.messages)
     const queue = Array.isArray(state.queue) ? state.queue : []
     const pendingInput = Array.isArray(state.pendingInput) ? state.pendingInput : []
+    const subagentInfo = await this.collectSubagents(sessionId, signal, summaries)
     sendJson(res, 200, {
       session,
       state: {
@@ -1340,6 +1453,9 @@ export class Bridge {
       nextBefore: normalized.oldestSeq ?? (Number.isFinite(Number(page.cursor)) ? Number(page.cursor) : null),
       activity: activityFrom(state, normalized),
       progress: progressFrom(state, normalized),
+      subagents: subagentInfo.subagents,
+      subagentsTotal: subagentInfo.total,
+      subagentsRunning: subagentInfo.running,
       generatedAt: Date.now(),
     })
   }
